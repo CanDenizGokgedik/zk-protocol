@@ -1,0 +1,43 @@
+[package]
+name = "zkproto"
+version = "0.0.1"
+edition = "2021"
+default-run = "zkproto"
+
+[dependencies]
+ark-bn254 = "0.5"
+ark-groth16 = { version = "0.5", features = ["parallel"] }
+ark-crypto-primitives = { version = "0.5", features = ["r1cs", "sponge", "snark", "crh"] }
+ark-r1cs-std = "0.5"
+ark-relations = "0.5"
+ark-ff = "0.5"
+ark-poly = "0.5"
+ark-ec = "0.5"
+ark-serialize = "0.5"
+ark-snark = "0.5"
+ark-std = { version = "0.5", features = ["std"] }
+ed25519-dalek = "2"
+curve25519-dalek = { version = "4", features = ["digest"] }
+sha2 = "0.10"
+x25519-dalek = { version = "2", features = ["static_secrets"] }
+chacha20poly1305 = "0.10"
+hkdf = "0.12"
+argon2 = { version = "0.5", default-features = false, features = ["alloc"] }
+rpassword = "7"
+rand = { version = "0.8", features = ["getrandom"] }
+
+[profile.dev]
+opt-level = 3
+# keep the target folder small: no debug info, no incremental builds
+debug = false
+incremental = false
+[profile.release]
+debug-assertions = false
+
+[[bin]]
+name = "zkproto"
+path = "src/main.rs"
+
+[[bin]]
+name = "zkp"
+path = "src/bin/zkp.rs"

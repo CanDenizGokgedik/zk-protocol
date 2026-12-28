@@ -1,0 +1,6 @@
+# Sends part of a hidden balance to someone and keeps the rest; only the two of them know the amounts
+input amount "How much to send?"
+take balance
+assert amount >= 1 and amount <= balance
+send amount
+give balance - amount

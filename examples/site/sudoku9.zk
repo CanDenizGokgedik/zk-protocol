@@ -1,0 +1,9 @@
+# Shows that you know the solution of the 9x9 sudoku; the solution does not go to the site.
+public p[9][9]                 # the puzzle; 0: empty cell
+input k[9][9] "Solution (row by row)"
+def digit(x) = (x-1) * (x-2) * (x-3) * (x-4) * (x-5) * (x-6) * (x-7) * (x-8) * (x-9) == 0
+for s in 1..9, t in 1..9: assert digit(k[s][t])
+for s in 1..9, t in 1..9: assert p[s][t] == 0 or p[s][t] == k[s][t]
+for s in 1..9, a in 1..9, b in a+1..9: assert k[s][a] != k[s][b] and k[a][s] != k[b][s]
+# cells in the same row or column of a box are covered above; the remaining pairs
+for u in 0..2, v in 0..2, a in 1..3, b in a+1..3, c in 1..3, d in 1..3: assert c == d or k[3*u+a][3*v+c] != k[3*u+b][3*v+d]

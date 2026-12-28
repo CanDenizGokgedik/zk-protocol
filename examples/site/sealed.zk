@@ -1,0 +1,7 @@
+# Sealed poll: no single vote is visible, only the totals are opened
+secret born
+input choice "Which book? (1-3)"
+list members
+member card(id(me), born)
+tally choice 3
+mark me

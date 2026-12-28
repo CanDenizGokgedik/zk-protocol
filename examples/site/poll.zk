@@ -1,0 +1,8 @@
+# Each member casts one vote; nobody learns who said what.
+secret born
+input choice "Which book should the club read next? 1: Middlemarch, 2: Moby-Dick, 3: Frankenstein"
+list members
+member card(id(me), born)
+assert choice >= 1 and choice <= 3
+output choice
+mark me

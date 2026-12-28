@@ -1,0 +1,6 @@
+# Someone who took part in the previous poll picks a prize without showing how they voted
+input prize "Which prize? (1-3)"
+take joined
+assert joined == 1
+assert prize >= 1 and prize <= 3
+output prize

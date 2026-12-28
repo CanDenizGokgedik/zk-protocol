@@ -1,0 +1,5 @@
+secret born
+list members
+member card(id(me), born)
+unbanned          # a member with a banned earlier visit cannot enter; who it is stays unknown
+mark me

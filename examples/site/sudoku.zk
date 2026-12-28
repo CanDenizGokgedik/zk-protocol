@@ -1,0 +1,9 @@
+# Shows that you know the solution of the 4x4 sudoku; the solution does not go to the site.
+public p[4][4]                 # the puzzle; 0: empty cell
+input k[4][4] "Cell (row, column)"
+def digit(x) = (x - 1) * (x - 2) * (x - 3) * (x - 4) == 0
+for s in 1..4, t in 1..4: assert digit(k[s][t])
+for s in 1..4, t in 1..4: assert p[s][t] == 0 or p[s][t] == k[s][t]
+for s in 1..4, a in 1..4, b in a+1..4: assert k[s][a] != k[s][b] and k[a][s] != k[b][s]
+# inside the boxes rows and columns already differ; the diagonals remain
+for s in 0..1, t in 0..1: assert k[2*s+1][2*t+1] != k[2*s+2][2*t+2] and k[2*s+1][2*t+2] != k[2*s+2][2*t+1]
