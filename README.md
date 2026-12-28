@@ -138,3 +138,7 @@ The other scripts in `tools/` are privacy and latency simulations and need `nump
 
 During development, protections were removed or broken one at a time to see whether a test notices; [docs/PROTOCOL.md](docs/PROTOCOL.md#how-it-was-tested) says how that went.
 This is not a substitute for review: nobody but the author has checked the proofs, the circuits or the cryptographic code, and nothing has been measured on a real network.
+
+## License
+
+[Apache License 2.0](LICENSE)
