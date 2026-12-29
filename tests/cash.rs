@@ -153,7 +153,7 @@ fn a_wallet_is_guarded() {
     let d = dir("guarded");
     let at = d.0.join("a");
     let acc = Purse::create(&at, 9).unwrap().unwrap();
-    let (c, other) = (net(&d.0, 0, &[acc.clone()]), net(&d.0, 0, &[acc.clone()]));
+    let (c, other) = (net(&d.0, 0, std::slice::from_ref(&acc)), net(&d.0, 0, std::slice::from_ref(&acc)));
     let w = Purse::open(&at, &c).unwrap();
     assert!(Purse::open(&at, &c).err().unwrap().contains("in another command"));
     w.save().unwrap();
@@ -173,7 +173,7 @@ fn a_wallet_is_guarded() {
     assert!(Purse::open(&bt, &c).err().unwrap().contains("account is not in the network file"));
     let k: Vec<_> = (0..4).map(|i| format!("{}@127.0.0.1:{}", card(&key(i)), i + 1)).collect();
     let text = |k: &[String], a: &[String]| Cash::text(1, 0, k, a);
-    assert!(text(&k, &[acc.clone()]).is_ok() && text(&k, &[acc.clone(), acc.clone()]).is_err() && text(&k, &["x=y".into()]).is_err());
+    assert!(text(&k, std::slice::from_ref(&acc)).is_ok() && text(&k, &[acc.clone(), acc.clone()]).is_err() && text(&k, &["x=y".into()]).is_err());
     // the signing key, its proof and its owner are bound together
     let (c0, c1) = (card(&key(0)), card(&key(1)));
     assert_eq!(uncard(&c0).unwrap().0, hex(key(0).verifying_key().as_bytes()));
@@ -184,7 +184,7 @@ fn a_wallet_is_guarded() {
     for x in [format!("{}{}", &c0[..at], &c1[at..]), c0[..at - 1].into(), format!("{c0}00"), format!("{}{}{}", &c0[..at], &c1[at..at + 64], &c0[at + 64..])] { assert!(swap(x).unwrap().contains("damaged relay identity")); }
     for i in [at + 5, at + 70, at + 150] { let mut x = c0.clone().into_bytes(); x[i] = if x[i] == b'1' { b'2' } else { b'1' }; assert!(swap(String::from_utf8(x).unwrap()).is_some(), "{i}"); }
     assert!(Cash::parse("zkp-cash-v1 1 3 0 1\n").err().unwrap().contains("old version"));
-    std::fs::write(&at_old(&d.0), "zkp-wallet-v1 - 00\n00\n").unwrap();
+    std::fs::write(at_old(&d.0), "zkp-wallet-v1 - 00\n00\n").unwrap();
     assert!(Purse::read(&at_old(&d.0)).err().unwrap().contains("old version"));
 }
 
@@ -237,7 +237,7 @@ fn a_payment_never_drops_the_entry_silently() {
     let d = dir("quiet");
     let a = d.0.join("a");
     let acc = Purse::create(&a, 1000).unwrap().unwrap();
-    let c = net(&d.0, 3, &[acc.clone()]);
+    let c = net(&d.0, 3, std::slice::from_ref(&acc));
     std::fs::write(d.0.join("net"), Cash::text(1, zkproto::web::today(), &c.net.at.iter().enumerate().map(|(i, at)| format!("{}@{at}", card(&key(i)))).collect::<Vec<_>>(), &[acc]).unwrap()).unwrap();
     let show = |more: &[&str]| { let o = std::process::Command::new(env!("CARGO_BIN_EXE_zkp")).current_dir(&d.0).args([&["cash", "show", "net", "a"], more].concat()).output().unwrap(); (o.status.success(), String::from_utf8([o.stdout, o.stderr].concat()).unwrap()) };
     // while relays build the circuit keys they do not answer yet

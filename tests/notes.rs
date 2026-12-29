@@ -70,7 +70,7 @@ fn one_note_cannot_fill_two_places() {
     let o = &two.x.once;
     for bad in [c.x.once.clone(), vec![], o[..1].to_vec(), o[..4].to_vec(), vec![o[0], o[1], o[1]], vec![o[0], 0.into(), -Fr::one()], vec![o[0], 0.into(), 1.into()], vec![-Fr::one(), o[1], o[2]]] { assert_eq!(once(&bad).unwrap_err(), "400 BAD once"); }
     // marks of one note in two separate jobs cannot be linked, in one job they are the same
-    let mark = |scope: u64| { let mut c = circuit(TAKE, 5, &[], &[n.clone()]); c.x.scope = scope.into(); c.solve(&leaves).unwrap().x.marks[0] };
+    let mark = |scope: u64| { let mut c = circuit(TAKE, 5, &[], std::slice::from_ref(&n)); c.x.scope = scope.into(); c.solve(&leaves).unwrap().x.marks[0] };
     assert!(mark(1) == mark(1) && mark(1) * Fr::from(2) != mark(2));
 }
 
@@ -260,7 +260,7 @@ fn only_the_receiver_opens_a_sent_note() {
     let note = Note { blind: 11.into(), exp: 52, vals: sent[0].vals.clone() };
     assert_eq!(note.leaf(6.into()), sent[0].leaf());
     let t = "take x, y\noutput x";
-    assert!(circuit(t, 6, &[], &[note.clone()]).solve(&[sent[0].leaf()]).is_ok());
+    assert!(circuit(t, 6, &[], std::slice::from_ref(&note)).solve(&[sent[0].leaf()]).is_ok());
     for (me, blind) in [(5, Fr::from(11)), (5, to[0]), (6, 12.into())] { assert!(circuit(t, me, &[], &[Note { blind, ..note.clone() }]).solve(&[sent[0].leaf()]).is_err()); }
     // two equal notes to one address are a single note and the receiver would lose one: the client does not send them
     let card = Card { sk: 5.into(), facts: vec![], list: None, typed: HashMap::from([("a".into(), 3)]), allow: None, hits: None };

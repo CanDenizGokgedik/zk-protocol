@@ -132,7 +132,7 @@ impl Witness {
             if s.dirty.is_empty() { return true; }
             let line = |f: &usize| { let (c, g) = &s.by[f]; format!("{f} {c} {g}\n") };
             let t: String = s.dirty.iter().map(line).collect();
-            let whole = d.as_ref().map_or(true, |x| x.1 + t.len() > MARKS).then(|| s.by.keys().map(line).collect::<String>());
+            let whole = d.as_ref().is_none_or(|x| x.1 + t.len() > MARKS).then(|| s.by.keys().map(line).collect::<String>());
             (t, (whole, std::mem::take(&mut s.dirty)))
         };
         let mut go = || -> std::io::Result<()> {

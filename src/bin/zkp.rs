@@ -110,7 +110,8 @@ fn create(p: &Path, b: &[u8], mode: u32) -> R<()> {
     fs::OpenOptions::new().write(true).create_new(true).mode(mode).open(p).and_then(|mut f| f.write_all(b)).map_err(|e| format!("{}: {e}", p.display()))
 }
 /// Can be repeated with the same content; does not write over other content.
-fn once(p: &Path, t: &str) -> R<()> { if !p.exists() { return create(p, t.as_bytes(), 0o600); } if text(p)? == t { Ok(()) } else { Err(format!("{}: contains another note, not overwritten", p.display())) } }
+fn once(p: &Path, t: &str) -> R<()> { if !p.exists() { return create(p, t.as_bytes(), 0o600); }
+    if text(p)? == t { Ok(()) } else { Err(format!("{}: contains another note, not overwritten", p.display())) } }
 fn me(opt: &HashMap<&str, &String>) -> R<Fr> { unfr(text(Path::new(opt.get("key").ok_or("--key is needed")?.as_str()))?.trim()).ok_or("damaged identity file".into()) }
 /// The password: the first line of a file, or from the terminal without echo. Never on the command line: a value there shows in the process list and in the shell history.
 fn secret(file: Option<&&String>, ask: &str, twice: bool) -> R<String> {
@@ -333,12 +334,16 @@ fn go(a: &[String]) -> R<()> {
             change(d, |v| {
                 if v.contains(&leaf) { return Err("already enrolled".into()); }
                 if v.len() == 1 << zk::DEPTH { return Err("the list is full".into()); } // a deleted place is not reused: it would show whom the new member replaced
-                Ok(v.push(leaf))
+                v.push(leaf);
+                Ok(())
             })?
         }
         ["remove", d, who, ref facts @ ..] => {
             let leaf = leaf(who, facts)?;
-            change(d, |v| Ok(*v.iter_mut().find(|x| **x == leaf).ok_or("no such entry")? = Fr::zero()))?
+            change(d, |v| {
+                *v.iter_mut().find(|x| **x == leaf).ok_or("no such entry")? = Fr::zero();
+                Ok(())
+            })?
         }
         ["relay-key" | "opener-key", f] => {
             let k: [u8; 32] = rand::random();
@@ -544,7 +549,7 @@ fn go(a: &[String]) -> R<()> {
         }
         ["restore-site", d, net] => {
             let f = Path::new(d).join(".zkp-used");
-            let (j, n) = zkproto::copy::restore(&network(net)?, &zkproto::guard::key(&site_key(Path::new(d))?), &[f.clone()])?[0];
+            let (j, n) = zkproto::copy::restore(&network(net)?, &zkproto::guard::key(&site_key(Path::new(d))?), std::slice::from_ref(&f))?[0];
             println!("{}: {n} entries, from the copy at guard {j}\nNow start the site with --guards. If the copy is incomplete the guards show it and one-time pages stay closed.", f.display());
         }
         ["get", u] => {

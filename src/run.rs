@@ -56,7 +56,7 @@ impl Claimed {
     /// Last week and keys of the spent notes; `None` if the layout or a point is damaged.
     pub fn spends(&self) -> Option<(u64, Vec<Pt>)> {
         let n = self.once.len();
-        if n < 3 || n % 2 == 0 || n > 2 * MAX_NUL + 1 { return None; }
+        if n < 3 || n.is_multiple_of(2) || n > 2 * MAX_NUL + 1 { return None; }
         let e = self.once[0].into_bigint().0;
         if e[1..] != [0; 3] { return None; }
         let p = self.once[1..].chunks(2).map(|p| seal::spend_read(p[0], p[1])).collect::<Option<Vec<_>>>()?;

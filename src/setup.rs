@@ -207,6 +207,7 @@ impl Setup {
         Ok(s)
     }
     /// Closes phase 1; no contributions can be added to it afterwards.
+    #[allow(clippy::should_implement_trait)]
     pub fn next(&mut self) -> R<()> {
         if self.turned { return Err("already in phase 2".into()); }
         if self.one.is_empty() { return Err("nobody took part in phase 1".into()); }

@@ -4,6 +4,7 @@
 //!   1. client: E, {GET path}            key: DH(E, S)
 //!   2. site:   F, {200 body | 401 condition}   key: DH(E, S) and DH(E, F)
 //!   3. client: {proof}   4. site: {200 body | 403}
+//!
 //! The condition is a program in the `lang` language; its text comes with the 401. If the client agrees it asks for the proving key before step 3 (KEYS). The site makes the key:
 //! it is also the one verifying the proof, so no trusted setup is needed.
 //! The `ask` in the proof is the hash of the whole handshake on both sides (S, E, F, path): the proof is valid only on that connection. A malicious site cannot
@@ -306,7 +307,7 @@ impl Site {
             let mut u = self.used.lock().unwrap();
             if k.iter().enumerate().any(|(i, x)| u.0.contains(x) || k[..i].contains(x)) {
                 // the page of this entry could not be served: wait without writing again. The answer cannot be changed, otherwise the page would differ from the answer in the log.
-                if !self.guards.as_ref().is_some_and(|g| g.owed.lock().unwrap().get(&all).is_some_and(|n| n == note)) { return Ok(Some(ENTERED)); }
+                if self.guards.as_ref().is_none_or(|g| g.owed.lock().unwrap().get(&all).is_none_or(|n| n != note)) { return Ok(Some(ENTERED)); }
             } else {
                 let mut line = format!("{all} {note}");
                 if self.guards.is_some() { line += &" ".repeat((PAD - (line.len() + 1) % PAD) % PAD); }
@@ -460,7 +461,7 @@ impl Card {
         c.x.secret.insert("me".into(), self.sk);
         for n in &c.l.secrets { c.x.secret.insert(n.clone(), self.facts.iter().find(|f| f.0 == *n).ok_or(format!("your card lacks this fact: {n}"))?.1.into()); }
         // the card may also hold values for other programs
-        let typed = c.l.spread(&self.typed.iter().filter(|(k, _)| k.split_once('#').map_or(true, |(b, _)| c.l.arrays.contains_key(b))).map(|(k, v)| (k.clone(), *v)).collect())?;
+        let typed = c.l.spread(&self.typed.iter().filter(|(k, _)| k.split_once('#').is_none_or(|(b, _)| c.l.arrays.contains_key(b))).map(|(k, v)| (k.clone(), *v)).collect())?;
         for (n, _) in &c.l.inputs { c.x.secret.insert(n.clone(), (*typed.get(n).ok_or(format!("you must fill in this value: {n}"))?).into()); }
         (c.x.until, c.x.scope, c.x.ask, c.x.public, c.x.bans) = (until, scope, ask, public.to_vec(), bans);
         if c.l.unbanned { c.x.public.push(c.x.bans.digest()); }

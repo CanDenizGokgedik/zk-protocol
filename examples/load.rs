@@ -45,7 +45,7 @@ fn cpu(pid: u32) -> f64 {
 }
 fn main() {
     let a: Vec<String> = std::env::args().skip(1).collect();
-    if a.first().map_or(false, |x| x == "relay") { return relays(&a[1..]); }
+    if a.first().is_some_and(|x| x == "relay") { return relays(&a[1..]); }
     let mut c: Vec<_> = (0..WHO).map(|_| Client::new(8 * RESV as u64)).collect();
     let p = params(c.iter().map(|c| (c.acct(), c.commitment())).collect());
     let net = Mem((0..4).map(|i| Mutex::new(Relay::new(i, keys()[i].clone(), p.clone()))).collect());

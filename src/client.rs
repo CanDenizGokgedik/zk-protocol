@@ -42,7 +42,7 @@ pub fn collect_set(net: &dyn Net, p: &Params, to: &[usize], m: &Msg, stmt: &str,
             let (tx, ms) = (tx.clone(), &ms);
             s.spawn(move || {
                 let mut r = ask(net, i, m);
-                if r.as_ref().map_or(false, |r| r.head == "412 UNKNOWN_ROOT") {
+                if r.as_ref().is_some_and(|r| r.head == "412 UNKNOWN_ROOT") {
                     for ms in ms.get_or_init(|| sets.iter().map(Set::msgs).collect::<Vec<_>>()) { Set::send(ms, net, i); }
                     r = ask(net, i, m);
                 }
@@ -143,7 +143,7 @@ fn mark(net: &dyn Net, p: &Params, j: usize, closed: Kind, at: Option<Mark>) -> 
     let fits = match at {
         Some((TICK, _)) => g > TICK && n > 0, // latest beat
         Some((a, _)) if a > TICK => g == a && n > 0,
-        _ => g < TICK && listed_at(closed, n) && at.map_or(true, |a| (g, n) <= a),
+        _ => g < TICK && listed_at(closed, n) && at.is_none_or(|a| (g, n) <= a),
     };
     if !fits || n > p.cap { return Err(bad("403 BAD_HEAD")); }
     // Which window a beat falls in is not voted on: if wrong, the leaves do not match the root.
@@ -301,7 +301,7 @@ impl Client {
     pub fn join() -> Self { Client { fresh: true, ..Client::new(0) } }
     pub fn acct(&self) -> String { fr(zk::acct(self.sk)) }
     pub fn commitment(&self) -> String { fr(zk::state(self.sk, self.b, self.r)) }
-    fn note_down(&self) -> Result<(), Fail> { if self.journal.as_ref().map_or(true, |j| j(self)) { Ok(()) } else { Err(bad("500 NOT_SAVED")) } }
+    fn note_down(&self) -> Result<(), Fail> { if self.journal.as_ref().is_none_or(|j| j(self)) { Ok(()) } else { Err(bad("500 NOT_SAVED")) } }
     /// A client back from disk: finishes the incomplete account step, hiding its roots in the shared list. Returns whether there was one.
     pub fn finish(&mut self, net: &dyn Net, p: &Params) -> Result<bool, Fail> {
         let Some(st) = &self.pending else { return Ok(false) };
@@ -813,7 +813,7 @@ impl Client {
             (Some(hidden), base, sets)
         };
         let ready = Ready { nf: u[1], vc: u[4], hidden, base: stamp(base, WORK), now: self.epoch, key, sets };
-        self.passes.insert(fr(leaf), Pass { note, ready: Some(ready), done: old.as_ref().map_or(false, |x| x.done), event: old.and_then(|x| x.event) });
+        self.passes.insert(fr(leaf), Pass { note, ready: Some(ready), done: old.as_ref().is_some_and(|x| x.done), event: old.and_then(|x| x.event) });
         Ok(())
     }
     /// The lists a prepared proof relies on; for a client using the shared list the relays already know them.
@@ -830,17 +830,17 @@ impl Client {
     /// Chooses the targets by hand; only for testing and simulating attacks.
     pub fn pass_to(&mut self, net: &dyn Net, p: &Params, leaf: Fr, bill: &str, amount: u64, closed: &[Fr], to: &[usize], accepted: &mut dyn FnMut()) -> Result<Msg, Fail> {
         // An unfinished CLAIM showed this note's omega together with the account: spending would link the two, and that step could never be approved again.
-        if self.pending.as_ref().map_or(false, |s| s.took.contains(&leaf)) { return Err(bad("409 IN_PENDING_STEP")); }
+        if self.pending.as_ref().is_some_and(|s| s.took.contains(&leaf)) { return Err(bad("409 IN_PENDING_STEP")); }
         self.tune(p);
         self.sight(closed);
-        if self.passes.get(&fr(leaf)).map_or(true, |x| x.ready.is_none()) { self.prepare_pass(leaf, closed)?; }
+        if self.passes.get(&fr(leaf)).is_none_or(|x| x.ready.is_none()) { self.prepare_pass(leaf, closed)?; }
         // A payment already on its way does not wait: the moment has been seen.
         let left = self.waits(leaf);
         if self.passes[&fr(leaf)].event.is_none() && self.inbox.iter().any(|x| x.1 == leaf) && !left.is_zero() { return Err(bad(&format!("425 PAUSE {}", left.as_secs() + 1))); }
         let ps = self.passes[&fr(leaf)].clone();
         let (r, zone) = (ps.ready.unwrap(), self.zoned[&fr(ps.note.rho)].1);
         self.pay_with(net, p, r.nf, ps.note.a, zone, bill, amount, |me, event| {
-            if ps.event.as_deref().map_or(false, |e| e != event) { return Err(bad("409 SLOT_USED")); }
+            if ps.event.as_deref().is_some_and(|e| e != event) { return Err(bad("409 SLOT_USED")); }
             // Before sending: the note can no longer be collected, otherwise the account step would be refused and left unfinished.
             if ps.event.is_none() && !me.inbox.iter().any(|x| x.1 == leaf) { return Err(bad("404 NO_SUCH_PAYMENT")); }
             let was = me.inbox.clone();

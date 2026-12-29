@@ -42,3 +42,10 @@ path = "src/main.rs"
 [[bin]]
 name = "zkp"
 path = "src/bin/zkp.rs"
+
+[lints.clippy]
+# a matter of taste here: circuits index several arrays at once, and protocol messages have many fields
+too_many_arguments = "allow"
+type_complexity = "allow"
+needless_range_loop = "allow"
+large_enum_variant = "allow"

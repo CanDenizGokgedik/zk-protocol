@@ -36,7 +36,7 @@ fn main() {
     drop(r);
     println!("{n} certificates written in {:.0} s", t.elapsed().as_secs_f64());
     for (i, l) in ls.into_iter().enumerate() { let (c, log) = (c.clone(), d.join(format!("log{i}"))); std::thread::spawn(move || relay_with(c, key(i), &log, l, Limits { copies: true, ..Default::default() }).unwrap()); }
-    while c.net.call(0, &Msg::new("DESCRIBE x")).map_or(true, |a| a.head != "200 OK") { std::thread::sleep(Duration::from_millis(20)); }
+    while c.net.call(0, &Msg::new("DESCRIBE x")).is_none_or(|a| a.head != "200 OK") { std::thread::sleep(Duration::from_millis(20)); }
     let (t, size) = (Instant::now(), std::fs::metadata(&log).unwrap().len());
     let mb = size as f64 / 1e6;
     let mut left = vec![1, 2, 3];
@@ -44,7 +44,7 @@ fn main() {
     let s = t.elapsed().as_secs_f64();
     println!("log {mb:.1} MB, round trip {:.0} ms: all three relays copied it in {s:.1} s ({:.2} MB/s each)", half.as_secs_f64() * 2e3, mb / s);
     let (t, to) = (Instant::now(), d.join("resync"));
-    let got = zkproto::copy::restore(&c.net, &key(0), &[to.clone()]).unwrap();
+    let got = zkproto::copy::restore(&c.net, &key(0), std::slice::from_ref(&to)).unwrap();
     println!("restore {:.1} s, {} records; identical: {}", t.elapsed().as_secs_f64(), got[0].1, std::fs::read(&to).unwrap() == std::fs::read(&log).unwrap());
     let _ = std::fs::remove_dir_all(&d);
 }

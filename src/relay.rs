@@ -139,7 +139,7 @@ pub fn head_stmt(publisher: usize, closed: Kind, gen: usize, n: usize, root: &st
 pub fn on_grid(n: usize) -> bool { n > 0 && n.trailing_zeros() + 4 >= usize::BITS - n.leading_zeros() }
 /// The list of roots is also published every 4 roots. On the sparse grid a new root would wait for new roots worth an eighth of the whole history
 /// (`tools/listing.py`); that list grows only as the grids of the others advance anyway.
-pub fn listed_at(k: Kind, n: usize) -> bool { on_grid(n) || k == ROOTS && n > 0 && n % 4 == 0 }
+pub fn listed_at(k: Kind, n: usize) -> bool { on_grid(n) || k == ROOTS && n > 0 && n.is_multiple_of(4) }
 pub fn kind(m: &Msg) -> R<Kind> { kind_of(m, "kind") }
 fn kind_of(m: &Msg, k: &str) -> R<Kind> { match m.get(k)? { "RESERVED" => Ok(RESERVED), "CLOSED" => Ok(CLOSED), "ROOTS" => Ok(ROOTS), _ => Err("400 BAD kind".into()) } }
 /// sigma must be signed too: otherwise the same step could show different reservations closed at different relays and give an extra refund.
@@ -205,7 +205,7 @@ impl Log {
     fn alone<T>(&self, g: impl FnOnce(&mut (File, Chain)) -> (std::io::Result<T>, bool)) -> std::io::Result<T> {
         let mut s = self.st.lock().unwrap();
         while s.busy { s = self.cv.wait(s).unwrap(); }
-        if s.dead { return Err(std::io::Error::new(std::io::ErrorKind::Other, "could not write the relay log")); }
+        if s.dead { return Err(std::io::Error::other("could not write the relay log")); }
         s.busy = true;
         drop(s);
         let (x, dead) = g(&mut self.f.lock().unwrap());
@@ -257,7 +257,7 @@ impl Job {
     /// Foreign programs bring their own keys, and a signature certificate is not a proof: both are checked alone.
     fn joins(&self) -> bool { matches!(self.key, Key::Own(_) | Key::Sealed(..)) }
     /// `None`: malformed, hence invalid
-    fn check(&self) -> Option<batch::Check> { match &self.key { Key::Own(k) => batch::Check::plain(*k, &self.pubs, &self.proof), Key::Sealed(s, k) => s.check(*k, &self.pubs, &self.proof), _ => None } }
+    fn check(&self) -> Option<batch::Check> { match &self.key { Key::Own(k) => batch::Check::plain(k, &self.pubs, &self.proof), Key::Sealed(s, k) => s.check(*k, &self.pubs, &self.proof), _ => None } }
     fn id(&self) -> Id {
         let mut h = Sha256::new();
         match &self.key {
@@ -487,7 +487,7 @@ impl Relay {
     /// `ready`: called once the new file is on disk, before it takes over; the relay keeps writing to the old file meanwhile.
     pub fn tidy_with(r: &Mutex<Relay>, ready: impl FnOnce(&std::path::Path)) -> std::io::Result<(u64, u64, Duration)> {
         use std::io::{Error, ErrorKind};
-        let (l, id, key, p) = { let r = r.lock().unwrap(); (r.log.clone().ok_or(Error::new(ErrorKind::Other, "no log file"))?, r.id, r.key.clone(), (*r.p).clone()) };
+        let (l, id, key, p) = { let r = r.lock().unwrap(); (r.log.clone().ok_or(Error::other("no log file"))?, r.id, r.key.clone(), (*r.p).clone()) };
         if std::mem::replace(&mut l.st.lock().unwrap().tidying, true) { return Err(Error::new(ErrorKind::WouldBlock, "compaction already running")); }
         struct Free<'a>(&'a Log);
         impl Drop for Free<'_> { fn drop(&mut self) { self.0.st.lock().unwrap().tidying = false; } }
@@ -553,7 +553,7 @@ impl Relay {
                 "OLD" => {
                     let m = m();
                     // the vote of the last step is replayed on top of the previous step: both stay
-                    let last = m.get("acct").is_ok_and(|a| self.cur.get(a).map_or(true, |c| num::<u64>(&m, "seq").map_or(true, |s| s + 1 >= c.0)));
+                    let last = m.get("acct").is_ok_and(|a| self.cur.get(a).is_none_or(|c| num::<u64>(&m, "seq").map_or(true, |s| s + 1 >= c.0)));
                     let plus = if again(m.get("kind").unwrap()) { "+" } else { "" };
                     let of: Vec<_> = m.get("on").unwrap().split(',').zip(m.get("leaves").unwrap().split(',')).filter(|x| !x.0.is_empty()).map(|(k, l)| format!("{k}{plus}:{l}")).collect();
                     if last { None } else if of.is_empty() { continue } else { Some((2, Msg::new("LEAVES zkp://net/local").with("of", of.join(",")))) }
@@ -583,20 +583,20 @@ impl Relay {
     fn compact<'a>(&self, i: usize, part: &'a str, live: &HashSet<usize>, slim: &mut HashMap<usize, Box<str>>) -> Option<Cow<'a, str>> {
         let short = |m: &Msg| Some(m.encode().trim_end().to_string().into());
         let m = Msg::parse(part)?;
-        let dead = num::<u64>(&m, "now").map_or(false, |n| self.dead(n));
+        let dead = num::<u64>(&m, "now").is_ok_and(|n| self.dead(n));
         match m.head.split(' ').next().unwrap_or("") {
             "SPEND" | "BURN" | "DONE" if dead => None,
             "CERT" if !live.contains(&i) => Some(slim.remove(&i).map_or(part.into(), |s| String::from(s).into())),
             c @ ("ROLL" | "CLAIM") => {
                 // If a newer certified step exists this vote is never looked at again; only its marks are needed
-                let old = m.get("acct").ok().and_then(|a| self.cur.get(a)).map_or(false, |c| num::<u64>(&m, "seq").map_or(false, |s| s < c.0));
+                let old = m.get("acct").ok().and_then(|a| self.cur.get(a)).is_some_and(|c| num::<u64>(&m, "seq").is_ok_and(|s| s < c.0));
                 if !old { return Some(part.into()); }
                 if c == "ROLL" && dead { return None; }
                 let d = Msg::new("DONE zkp://net/local").with("sigma", m.get("sigma").ok()?);
                 short(&if c == "ROLL" { d.with("now", m.get("now").ok()?) } else { d })
             }
             // even after the job expires, the mark of a spent note stays until the note's last week
-            "RUN" | "RAN" if num::<u64>(&m, "until").map_or(false, |u| self.over(u)) => {
+            "RUN" | "RAN" if num::<u64>(&m, "until").is_ok_and(|u| self.over(u)) => {
                 let (exp, once, x) = if m.get("marks").is_ok() { (num::<u64>(&m, "exp").ok()?, m.get("once").ok()?.to_string(), m.get("x").ok()?.to_string()) } else {
                     let c = run::Claimed::parse(&m, m.head.rsplit('/').next()?.into()).ok()?;
                     (c.spends()?.0, ids(&c.once_marks()), hex(&Sha256::digest(c.stmt())))
@@ -740,7 +740,7 @@ impl Relay {
         let new = c.marks().iter().chain(&c.once_marks()).filter(|k| !self.runs.contains_key(*k)).count();
         // no fee is asked for a mark already used: it gets 409 below and its money is not burned for nothing
         let x: Id = Sha256::digest(&stmt).into();
-        let clash = c.marks().iter().chain(&c.once_marks()).any(|k| self.runs.get(k).map_or(false, |y| *y != x));
+        let clash = c.marks().iter().chain(&c.once_marks()).any(|k| self.runs.get(k).is_some_and(|y| *y != x));
         if !self.replay && !clash && new > 0 {
             if self.runs.len() + new > self.max_runs { return Err("507 RUNS_FULL".into()); } // no fee is asked when there is no room
             if self.runs.len() + new > self.free_runs { jobs.splice(0..0, self.fee(m, &c)?); }
@@ -763,8 +763,8 @@ impl Relay {
     }
     fn mark_run(&mut self, until: u64, marks: Vec<Id>, once: Option<(u64, Vec<Id>)>, x: Id) -> R<()> {
         let (exp, once) = once.unwrap_or((until, vec![]));
-        if once.iter().any(|k| self.runs.get(k).map_or(false, |y| *y != x)) { return Err("409 NOTE_SPENT".into()); }
-        if marks.iter().any(|k| self.runs.get(k).map_or(false, |y| *y != x)) { return Err("409 ALREADY_USED".into()); }
+        if once.iter().any(|k| self.runs.get(k).is_some_and(|y| *y != x)) { return Err("409 NOTE_SPENT".into()); }
+        if marks.iter().any(|k| self.runs.get(k).is_some_and(|y| *y != x)) { return Err("409 ALREADY_USED".into()); }
         let new: Vec<_> = marks.into_iter().map(|k| (until, k)).chain(once.into_iter().map(|k| (exp, k))).filter(|(_, k)| !self.runs.contains_key(k)).collect();
         if new.is_empty() { return Ok(()); }
         if !self.replay && self.runs.len() + new.len() > self.max_runs { return Err("507 RUNS_FULL".into()); }
@@ -945,7 +945,7 @@ impl Relay {
         self.trim();
         if c.get("acct").is_ok() {
             let (a, seq) = (c.get("acct")?.to_string(), num(m, "seq")?);
-            if self.cur.get(&a).map_or(true, |(s, _)| *s < seq) { 
+            if self.cur.get(&a).is_none_or(|(s, _)| *s < seq) { 
                 // The step number never goes back: steps before `seq` get no more votes, and their votes are not needed.
                 let from = self.cur.get(&a).map_or(0, |c| c.0);
                 for s in from..seq { self.voted.remove(&(a.clone(), s)); }
@@ -964,7 +964,7 @@ impl Relay {
         self.list(k, l, c, again);
     }
     /// A network working only with signatures has no list; requests relying on one are refused too.
-    fn lists_on(&self) -> bool { self.p.seals.as_ref().map_or(true, |s| s.lists) }
+    fn lists_on(&self) -> bool { self.p.seals.as_ref().is_none_or(|s| s.lists) }
     /// Appends to its own published list; the order is the order in which certificates were seen.
     fn list(&mut self, closed: Kind, leaf: Fr, c: &Msg, again: bool) {
         if !self.lists_on() { return; }
@@ -1188,7 +1188,7 @@ impl Relay {
         let sigs: Vec<_> = z.iter().map(|v| {
             let n = fr(*v);
             if !self.evil {
-                if self.spent.get(&bin(&n)).map_or(false, |x| !x.is_zero()) { return "-".into(); }
+                if self.spent.get(&bin(&n)).is_some_and(|x| !x.is_zero()) { return "-".into(); }
                 if self.spent.insert(bin(&n), zero).is_none() { self.dated.entry(now).or_default().push((false, bin(&n))); self.dirty = true; }
             }
             hex(&self.key.sign(spend_stmt(&n, &fr(zero), zone).as_bytes()).to_bytes())

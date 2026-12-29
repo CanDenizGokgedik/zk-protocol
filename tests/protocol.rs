@@ -274,7 +274,7 @@ fn interrupted_steps_resume_and_never_lock_the_account() {
     assert_eq!((a.seq, a.b), (1, 100 - p.lock(7)));
     let set = [a.resv[0].r];
     // now let those behind return and two others go down: they catch up with the certificates
-    for c in a.certs.iter().chain(a.pool.values()).cloned() { net.call(5, &c); net.call(6, &c); }
+    for c in a.certs.iter().chain(a.pool.values()) { net.call(5, c); net.call(6, c); }
     assert!(a.close(&cut(0b0000011), &p, 0, &set).is_empty()); // a burn can be left unfinished too
     let l = a.close(&cut(0b1111100), &p, 0, &set);
     assert_eq!(l.len(), 1);

@@ -181,6 +181,12 @@ pub fn tree(leaves: &[Fr], want: Option<usize>) -> (Fr, Path) {
 /// Right edge of an append-only tree. Gives the same root as `tree`; adding k leaves takes ~k hashes, getting the root DEPTH.
 #[derive(Clone)]
 pub struct Frontier { pub n: usize, fill: [Fr; DEPTH + 1] }
+impl Default for Frontier {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl Frontier {
     pub fn new() -> Self { Frontier { n: 0, fill: [Fr::zero(); DEPTH + 1] } }
     pub fn push(&mut self, leaf: Fr) { self.push_with(leaf, &mut h) }
@@ -384,7 +390,7 @@ impl Roll {
     /// The part independent of the list. `member(i, leaf, real?)`: if real, shows that the leaf was approved. Only the list path looks at the root commitment input.
     pub fn body(self, cs: &ConstraintSystemRef<Fr>, p: &[V], mut member: impl FnMut(usize, &V, &Boolean<Fr>) -> Res<()>) -> Res<()> {
         let (sk, b) = (wit(cs, self.sk)?, wit(cs, self.b.into())?);
-        hv(cs, 1, &[sk.clone()])?.enforce_equal(&p[0])?;
+        hv(cs, 1, std::slice::from_ref(&sk))?.enforce_equal(&p[0])?;
         hv(cs, 2, &[sk.clone(), b.clone(), wit(cs, self.r0)?])?.enforce_equal(&p[1])?;
         // new reservation
         let (zone, cnt) = mask_var(cs, self.new_zone)?;
@@ -503,7 +509,7 @@ impl Claim {
     /// The part independent of the list. `member(i, leaf, real?)`: if real, shows that the leaf was approved. Only the list path looks at the root commitment input.
     pub fn body(self, cs: &ConstraintSystemRef<Fr>, p: &[V], mut member: impl FnMut(usize, &V, &Boolean<Fr>) -> Res<()>) -> Res<()> {
         let (sk, b) = (wit(cs, self.sk)?, wit(cs, self.b.into())?);
-        hv(cs, 1, &[sk.clone()])?.enforce_equal(&p[0])?;
+        hv(cs, 1, std::slice::from_ref(&sk))?.enforce_equal(&p[0])?;
         // open is a 0/1 value given by the relay: if 0 the old state is opened, if 1 the balance is zero
         let c0 = hv(cs, 2, &[sk.clone(), b.clone(), wit(cs, self.r0)?])?;
         ((c0 - &p[1]) * (V::one() - &p[4])).enforce_equal(&V::zero())?;

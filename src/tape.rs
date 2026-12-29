@@ -93,11 +93,11 @@ mod tests {
             let mut b = good.clone();
             b[at] ^= 0x80;
             std::fs::write(Tape::file(&log), b).unwrap();
-            assert!(Tape::load(&log).map_or(true, |t| !run(t, n, no).0.sound()), "{at}");
+            assert!(Tape::load(&log).is_none_or(|t| !run(t, n, no).0.sound()), "{at}");
         }
         for len in [0, 10, 48, 49, 80, good.len() - 32, good.len() - 1] {
             std::fs::write(Tape::file(&log), &good[..len]).unwrap();
-            assert!(Tape::load(&log).map_or(true, |t| !run(t, n, no).0.sound()), "{len}");
+            assert!(Tape::load(&log).is_none_or(|t| !run(t, n, no).0.sound()), "{len}");
         }
         std::fs::remove_file(Tape::file(&log)).unwrap();
     }

@@ -917,7 +917,7 @@ mod pack_tests {
         for n in (0..b.len()).step_by(b.len() / 40).chain(b.len() - 9..b.len()) { assert!(keys(&b[..n]).is_none(), "{n}"); }
         assert!(keys(&[&b[..], &[0]].concat()).is_none());
         // a file with one bit changed either does not decode or is another key: no two files give the same key
-        for i in (8..b.len()).step_by(b.len() / 60) { let mut x = b.clone(); x[i] ^= 1 << (i % 8); assert!(back(&x).map_or(true, |o| o != raw), "{i}"); }
+        for i in (8..b.len()).step_by(b.len() / 60) { let mut x = b.clone(); x[i] ^= 1 << (i % 8); assert!(back(&x).is_none_or(|o| o != raw), "{i}"); }
         let at = 8 + 32 + 3 * 64 + 8 + 32 * k.pk.vk.gamma_abc_g1.len() + 64; // length of a_query
         let n = u32::from_le_bytes(b[at..at + 4].try_into().unwrap()) as usize;
         assert_eq!(n, k.pk.a_query.len());

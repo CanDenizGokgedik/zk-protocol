@@ -32,17 +32,17 @@ fn a_letter_is_answered_once_and_only_for_its_asker() {
     let b = a.get("box").unwrap();
     let flip = format!("{}{}", if b.starts_with('0') { "1" } else { "0" }, &b[1..]);
     for m in [a.clone().with("box", flip), a.clone().with("key", "00".repeat(32)), a.clone().with("key", "00"), a.clone().with("box", "")] { assert!(q.check(&key, &[m]).unwrap()[0].is_err()); }
-    assert!(why(q.check(&[1; 32], &[a.clone()])).contains("does not belong to this request") && q.unseal(&[1; 32], &a).is_err());
+    assert!(why(q.check(&[1; 32], std::slice::from_ref(&a))).contains("does not belong to this request") && q.unseal(&[1; 32], &a).is_err());
     // a new request with the same question is a separate request: an answer cannot be moved, even if its name is changed; marks cannot be linked either
     let (other, okey) = Request::new("Local survey", POLL, vec![3.into()], Some(list(1)), None).unwrap();
-    assert!(why(other.check(&okey, &[a.clone()]).unwrap().remove(0)).contains("another request"));
+    assert!(why(other.check(&okey, std::slice::from_ref(&a)).unwrap().remove(0)).contains("another request"));
     assert!(why(other.check(&okey, &[a.clone().with("ask", other.id())]).unwrap().remove(0)).contains("could not open"));
     assert!(why(other.check(&okey, &[other.seal(&inner).unwrap()]).unwrap().remove(0)).contains("invalid")); // if A opens an answer and gives it to someone else as its own
     // a request with only the name changed (same key): someone in between cannot ask in their own name and pass the answer to the other
     let mut fake = q.clone();
     fake.name = "Someone else".into();
     let m = fake.reply(&card(5, 1990, 2, &fake)).unwrap();
-    assert!(fake.check(&key, &[m.clone()]).unwrap()[0].is_ok());
+    assert!(fake.check(&key, std::slice::from_ref(&m)).unwrap()[0].is_ok());
     let theirs = fake.unseal(&key, &m).unwrap();
     assert_ne!(theirs.get("marks").unwrap(), inner.get("marks").unwrap());
     assert!(why(q.check(&key, &[q.seal(&theirs).unwrap()]).unwrap().remove(0)).contains("invalid"));
@@ -129,13 +129,13 @@ fn a_reply_becomes_a_proof_for_everyone() {
     let reply = q.reply(&who(5, &q)).unwrap();
     let doc = q.publish(&key, &reply).unwrap();
     let open = Request::parse(&q.bytes()).unwrap(); // the third person's copy
-    assert_eq!(open.confirm(&s, &[doc.clone()]).unwrap()[0].as_ref().unwrap(), &[("y".to_string(), Fr::from(8))]);
+    assert_eq!(open.confirm(&s, std::slice::from_ref(&doc)).unwrap()[0].as_ref().unwrap(), &[("y".to_string(), Fr::from(8))]);
     let two = q.publish(&key, &q.reply(&who(6, &q)).unwrap()).unwrap();
     let r = open.confirm(&s, &[doc.clone(), two, doc.clone(), reply.clone(), doc.clone().with("outs", fr(9.into())), doc.clone().with("ask", "00")]).unwrap();
     assert!(r[1].is_ok());
     for (x, w) in r[2..].iter().zip(["already answered", "not a certificate", "invalid", "another request"]) { assert!(x.as_ref().unwrap_err().contains(w), "{x:?}"); }
     // a certificate with another setup's key, or one the asker made alone, is no evidence for a third person
-    assert!(why(open.confirm(&other, &[doc.clone()])).contains("did not come from this setup"));
+    assert!(why(open.confirm(&other, std::slice::from_ref(&doc))).contains("did not come from this setup"));
     let (alone, k) = Request::new("Landlord Ltd", ROOT, vec![49.into()], None, None).unwrap();
     let d = alone.publish(&k, &alone.reply(&who(5, &alone)).unwrap()).unwrap();
     assert!(why(alone.confirm(&s, &[d])).contains("did not come from this setup"));

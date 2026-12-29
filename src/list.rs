@@ -17,7 +17,7 @@ impl List {
     pub fn bytes(&self) -> Vec<u8> { [&self.issuer[..], &self.version.to_be_bytes(), &self.sig, &pack(&self.leaves)].concat() }
     /// None if the signature does not match.
     pub fn read(b: &[u8]) -> Option<List> {
-        if b.len() < 104 || (b.len() - 104) % 32 != 0 || b.len() > 104 + (32 << zk::DEPTH) { return None; }
+        if b.len() < 104 || !(b.len() - 104).is_multiple_of(32) || b.len() > 104 + (32 << zk::DEPTH) { return None; }
         let (issuer, version, sig) = (b[..32].try_into().ok()?, u64::from_be_bytes(b[32..40].try_into().ok()?), b[40..104].try_into().ok()?);
         let leaves: Vec<Fr> = b[104..].chunks(32).map(|c| unfr(&hex(c))).collect::<Option<_>>()?;
         VerifyingKey::from_bytes(&issuer).ok()?.verify_strict(&stmt(version, &leaves), &Signature::from_bytes(&sig)).ok()?;

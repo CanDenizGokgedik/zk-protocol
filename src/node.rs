@@ -147,7 +147,11 @@ pub fn relay_with(net: Network, key: SigningKey, log: &Path, l: TcpListener, lim
     std::thread::spawn(move || loop {
         if !ready.wait(Duration::from_secs(1)) { std::thread::sleep(Duration::from_secs(1)); continue; } // a silenced relay does not write to its logs
         let (was, now) = (clock.lock().unwrap().epoch(), cal.week());
-        if now > was { clock.lock().unwrap().advance(now); if let Err(e) = Relay::tidy_with(&clock, |p| own.own.prepare(0, p, copy::PATIENCE)) { eprintln!("could not compact the log: {e}"); } if let Err(e) = box2.prune_with(now, |p| own.own.prepare(1, p, copy::PATIENCE)) { eprintln!("could not compact the box: {e}"); } }
+        if now > was {
+            clock.lock().unwrap().advance(now);
+            if let Err(e) = Relay::tidy_with(&clock, |p| own.own.prepare(0, p, copy::PATIENCE)) { eprintln!("could not compact the log: {e}"); }
+            if let Err(e) = box2.prune_with(now, |p| own.own.prepare(1, p, copy::PATIENCE)) { eprintln!("could not compact the box: {e}"); }
+        }
         std::thread::sleep(Duration::from_secs(600));
     });
     let door = Door::new(lim);
@@ -283,7 +287,7 @@ impl Job {
         // a sealed count needs a box whose set freezes at closing
         if live && l.tally.is_some() { return Err(LIVE_TALLY.into()); }
         let group = match l.tally { Some((_, k)) => fr(seal::key_id(&net.seal.as_ref().ok_or(tally::NO_KEY)?.0.keys(k))), None => String::new() };
-        if !l.takes.is_empty() != from.is_some() { return Err(if l.takes.is_empty() { "the program uses no notes (no take)" } else { "the program needs notes: give the job they came from (--from)" }.into()); }
+        if l.takes.is_empty() == from.is_some() { return Err(if l.takes.is_empty() { "the program uses no notes (no take)" } else { "the program needs notes: give the job they came from (--from)" }.into()); }
         if (l.list && l.takes.is_empty()) != list.is_some() { return Err(if l.list { "the program asks for a list" } else { "the program uses no list" }.into()); }
         if l.publics.len() != public.len() { return Err("wrong number of public values".into()); }
         if name.chars().any(char::is_control) || name.len() > 200 { return Err("name is damaged or too long".into()); }

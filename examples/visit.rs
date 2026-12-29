@@ -16,7 +16,7 @@ fn main() {
         let mut c = c; c.x.secret = HashMap::from([("me".into(), 5.into()), ("born".into(), 1990.into())]); c.x.public = vec![2008.into()];
         let mut s = None;
         t(&format!("solve the condition, {n} members"), &mut || s = Some(c.clone().solve(&leaves).unwrap()));
-        t(&format!("  of which the tree"), &mut || { zk::tree(&leaves, Some(5)); });
+        t("  of which the tree", &mut || { zk::tree(&leaves, Some(5)); });
         t("proof and its own check", &mut || { prove(&k, s.clone().unwrap()).unwrap(); });
     }
 }

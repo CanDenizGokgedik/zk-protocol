@@ -244,7 +244,7 @@ impl Purse {
         };
         enum From { Slot(usize, usize), Note(Fr) }
         let from = parts.iter().map(|(s, a)| Some((match s.split_once(' ') { Some((r, i)) => From::Slot(r.parse().ok().filter(|r| *r < c.resv.len())?, i.parse().ok().filter(|i| *i < zk::SLOTS)?), None => From::Note(unfr(s)?) }, *a))).collect::<Option<Vec<_>>>().ok_or("damaged wallet")?;
-        let sent = |c: &Client, x: &From| match x { From::Slot(r, i) => c.resv[*r].slots[*i].event.is_some(), From::Note(l) => c.passes.get(&fr(*l)).map_or(false, |x| x.event.is_some()) };
+        let sent = |c: &Client, x: &From| match x { From::Slot(r, i) => c.resv[*r].slots[*i].event.is_some(), From::Note(l) => c.passes.get(&fr(*l)).is_some_and(|x| x.event.is_some()) };
         let (way, p) = (cash.way(c.sk, direct)?, &cash.net.p);
         let to: Vec<_> = (0..p.n).filter(|i| cash.zone() >> i & 1 == 1).collect();
         for (x, _) in &from {
@@ -276,8 +276,8 @@ impl Purse {
     fn whole(&self) -> R<()> {
         let c = &self.c;
         let waits = |s: &str| match s.split_once(' ').map(|(r, i)| (r.parse::<usize>(), i.parse::<usize>())) {
-            Some((Ok(r), Ok(i))) => c.resv.get(r).map_or(false, |v| !v.done && v.slots.get(i).map_or(false, |s| s.event.is_none())),
-            _ => c.passes.get(s).map_or(true, |x| x.event.is_none()),
+            Some((Ok(r), Ok(i))) => c.resv.get(r).is_some_and(|v| !v.done && v.slots.get(i).is_some_and(|s| s.event.is_none())),
+            _ => c.passes.get(s).is_none_or(|x| x.event.is_none()),
         };
         match c.bills.iter().find(|b| b.1 .1.split(';').any(|x| waits(x.split('=').next().unwrap()))) { Some((b, (a, _))) => Err(format!("a payment is unfinished, complete it first: request {b}, amount {a}")), None => Ok(()) }
     }

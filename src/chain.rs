@@ -113,8 +113,8 @@ impl Book {
     /// `lines`: a record ending in `\n` with no empty line
     pub fn add(&mut self, lines: &str) -> Result<()> {
         debug_assert!(lines.ends_with('\n') && !lines.contains("\n\n") && !lines.starts_with('\n'));
-        if self.torn { return Err(Error::new(ErrorKind::Other, "the previous write was left unfinished")); }
-        if self.f.metadata()?.len() != self.len { return Err(Error::new(ErrorKind::Other, format!("{}: the file was changed by someone else", self.path.display()))); }
+        if self.torn { return Err(Error::other("the previous write was left unfinished")); }
+        if self.f.metadata()?.len() != self.len { return Err(Error::other(format!("{}: the file was changed by someone else", self.path.display()))); }
         let (mut c, mut out) = (self.c.clone(), String::new());
         c.seal(&format!("{lines}\n"), &mut out);
         if let Err(e) = self.f.write_all(out.as_bytes()).and_then(|_| self.f.sync_data()) { self.torn = self.f.set_len(self.len).is_err(); return Err(e); }
@@ -148,7 +148,7 @@ impl Book {
         Ok(tmp.into())
     }
     pub fn finish(&mut self) -> Result<()> {
-        let (f, c, len) = self.next.take().ok_or(Error::new(ErrorKind::Other, "no prepared file"))?;
+        let (f, c, len) = self.next.take().ok_or(Error::other("no prepared file"))?;
         let mut tmp = self.path.clone().into_os_string();
         tmp.push(".tmp");
         f.sync_all()?;

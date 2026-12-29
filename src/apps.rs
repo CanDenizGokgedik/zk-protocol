@@ -21,7 +21,7 @@ impl ConstraintSynthesizer<Fr> for Vote {
     fn generate_constraints(self, cs: ConstraintSystemRef<Fr>) -> Res<()> {
         let p: Vec<V> = [vec![self.until.into()], self.nul(), self.data()].concat().into_iter().map(|v| inp(&cs, v)).collect::<Res<_>>()?;
         let sk = wit(&cs, self.sk)?;
-        root_var(&cs, &hv(&cs, 1000, &[sk.clone()])?, &self.path)?.enforce_equal(&p[2])?;
+        root_var(&cs, &hv(&cs, 1000, std::slice::from_ref(&sk))?, &self.path)?.enforce_equal(&p[2])?;
         hv(&cs, 1001, &[sk, p[3].clone(), p[0].clone()])?.enforce_equal(&p[1])?;
         bind(&cs, self.choice, &p[4])
     }

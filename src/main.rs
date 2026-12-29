@@ -32,7 +32,7 @@ fn main() {
     let mut us: Vec<_> = (0..n).map(|_| Client::new(200)).collect();
     let sk: Vec<_> = (0..n).map(|_| { let mut b = [0u8; 32]; rand::RngCore::fill_bytes(&mut rand::rngs::OsRng, &mut b); SigningKey::from_bytes(&b) }).collect();
     let p = Params { n, f, q, cap: 1 << zk::DEPTH, fee: 4, seals: None, tokens: sk.iter().map(zkproto::token::public).collect(), keys: sk.iter().map(|k| k.verifying_key()).collect(), genesis: us.iter().map(|c| (c.acct(), c.commitment())).collect() };
-    (zk::k_spend(), zk::k_burn(), zk::k_roll_slots(), zk::k_roll_batch(), zk::k_claim(), zk::k_split(), zk::k_pass());
+    zk::k_spend(); zk::k_burn(); zk::k_roll_slots(); zk::k_roll_batch(); zk::k_claim(); zk::k_split(); zk::k_pass();
     let dir = std::env::temp_dir().join(format!("zkproto-demo-{}", std::process::id()));
     std::fs::create_dir(&dir).unwrap();
     let mut addr = vec![];
@@ -88,7 +88,10 @@ fn main() {
             let t = Instant::now();
             // The whole zone is asked; times are when the `need`-th approval and the approval needed for finality arrive.
             let end = if m >= 5 { need } else { p.fin(z.count_ones() as usize) };
-            let sigs = collect_set(&wan, &p, &who, msg, stmt, sets, &mut |k| { if k == need { lat.push(ms(t)); } if k == end { fin.push(ms(t)); } }).0;
+            let sigs = collect_set(&wan, &p, &who, msg, stmt, sets, &mut |k| {
+                if k == need { lat.push(ms(t)); }
+                if k == end { fin.push(ms(t)); }
+            }).0;
             assert!(sigs.len() >= end);
             if m < 5 { us[c].finalize(&lan, &p, &Pending { ri: m, i: 0, m: msg.clone(), stmt: stmt.clone(), x: *x, sigs, sets: sets.clone() }).unwrap(); }
         }

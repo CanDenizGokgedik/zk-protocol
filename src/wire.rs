@@ -36,7 +36,7 @@ pub fn hex(b: &[u8]) -> String {
 }
 pub fn unhex(s: &str) -> Option<Vec<u8>> {
     let d = |c: u8| (c as char).to_digit(16).map(|x| x as u8); // a sign (`+f`) is not a digit
-    if s.len() % 2 != 0 { return None; }
+    if !s.len().is_multiple_of(2) { return None; }
     s.as_bytes().chunks(2).map(|c| Some(d(c[0])? << 4 | d(c[1])?)).collect()
 }
 /// Short form of the text: long hex runs inside it are stored in binary. `unpack` returns the same text byte for byte.

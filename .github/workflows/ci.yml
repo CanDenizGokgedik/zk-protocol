@@ -1,0 +1,53 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustc --version && cargo clippy --locked --all-targets -- -D warnings
+  models:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        tool: [model, count, prune, witness]
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 tools/${{ matrix.tool }}.py
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        # the slow suites get a machine of their own: some tests have network timeouts and fail on an overloaded one
+        suites:
+          - --test protocol
+          - --test sealed
+          - --test node
+          - --test web
+          - --test witness
+          - --test cash --test chain --test growth --test token
+          - --lib --bins --test attest --test batch --test lang --test letter --test notes --test run --test seal
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo test --locked ${{ matrix.suites }} -- --test-threads=2
+  examples:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo build --locked --bin zkp --example apps
+      - run: cargo run --locked --example apps
+      - run: sh examples/cash.sh

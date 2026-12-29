@@ -360,7 +360,10 @@ fn joining_connects_while_the_proof_is_computed() {
                 b.write_all(&hello).unwrap();
                 let (t, mut x) = (Instant::now(), [0; 9000]);
                 let mut first = true;
-                while let Ok(n @ 1..) = a.read(&mut x) { if first { gaps.lock().unwrap().push(t.elapsed()); first = false; } if b.write_all(&x[..n]).is_err() { break; } }
+                while let Ok(n @ 1..) = a.read(&mut x) {
+                    if first { gaps.lock().unwrap().push(t.elapsed()); first = false; }
+                    if b.write_all(&x[..n]).is_err() { break; }
+                }
             });
         });
         at

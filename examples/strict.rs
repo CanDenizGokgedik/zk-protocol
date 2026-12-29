@@ -15,7 +15,7 @@ fn main() {
         let at: Vec<_> = ls.iter().enumerate().map(|(i, l)| format!("{}@{}", card(&key(i)), l.local_addr().unwrap())).collect();
         let c = Cash::parse(&Cash::text(1, zkproto::web::today(), &at, &[]).unwrap()).unwrap();
         for (i, l) in ls.into_iter().enumerate() { let (c, log) = (c.clone(), d.join(format!("log{i}"))); std::thread::spawn(move || relay_with(c, key(i), &log, l, Limits { strict, copies: strict && std::env::var("COPIES").is_ok(), ..Default::default() }).unwrap()); }
-        while (0..4).any(|i| c.net.call(i, &Msg::new("DESCRIBE x")).map_or(true, |a| a.head != "200 OK")) { std::thread::sleep(Duration::from_millis(100)); }
+        while (0..4).any(|i| c.net.call(i, &Msg::new("DESCRIBE x")).is_none_or(|a| a.head != "200 OK")) { std::thread::sleep(Duration::from_millis(100)); }
         for clients in [1, 8] {
             let (stop, took, busy) = (AtomicBool::new(false), Mutex::new(vec![]), AtomicUsize::new(0));
             let t = Instant::now();

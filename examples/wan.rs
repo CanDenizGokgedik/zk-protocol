@@ -46,7 +46,7 @@ fn wire(to: String, rtt: f64, rough: Arc<AtomicBool>) -> String {
 }
 struct Near<'a>(&'a [Arc<Mutex<Relay>>]);
 impl Net for Near<'_> { fn call(&self, i: usize, m: &Msg) -> Option<Msg> { Some(Relay::serve(&self.0[i], m)) } }
-fn row(name: &str, how: &str, v: &mut Vec<f64>) {
+fn row(name: &str, how: &str, v: &mut [f64]) {
     v.sort_by(f64::total_cmp);
     println!("{name:<30}{how:<8}{:>8.0}{:>8.0}{:>8.0}{:>8.0}", v.iter().sum::<f64>() / v.len() as f64, v[v.len() / 2], v[(v.len() - 1) * 9 / 10], v[v.len() - 1]);
 }

@@ -1,6 +1,7 @@
 //! Encrypted connection to a relay, and a connection through another relay. This is not an existing library and has not been audited.
 //!   1. client: E     2. relay: F, signature(net, relay key, E, F)     key: DH(E, F)
 //!   3. client: {request}     4. relay: {answer}
+//!
 //! The signing key in the network file identifies the relay. E and F are ephemeral: recorded traffic stays closed even if the relay's key is stolen later.
 //! Encrypted messages are padded to multiples of `BLOCK`; a listener cannot tell approval from rejection by size.
 //! On `VIA i` the relay (entry) carries the next four messages to `i` as they are: it cannot read them, and `i` does not see the client's network address.

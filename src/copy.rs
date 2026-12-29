@@ -282,7 +282,7 @@ impl Copies {
         let mut g = self.got.lock().unwrap();
         let w = g.want.entry(of).or_default();
         if count > *w { *w = count; self.cv.notify_all(); }
-        !self.cv.wait_timeout_while(g, most, |g| g.have.get(&of).map_or(true, |h| *h < count)).unwrap().1.timed_out()
+        !self.cv.wait_timeout_while(g, most, |g| g.have.get(&of).is_none_or(|h| *h < count)).unwrap().1.timed_out()
     }
 }
 /// `COPY`: a piece of the stored copy, only for its owner. Reading it does not require that the relay can vote.
@@ -312,7 +312,7 @@ pub fn restore(net: &Network, key: &SigningKey, files: &[PathBuf]) -> R<Vec<(usi
             for p in [&raw, &plain] { let _ = std::fs::remove_file(p); tmp.0.push(p.clone()); }
             let r = fetch(net, key, i, j, k, &raw).and_then(|_| own.open(k, &raw, &plain)).and_then(|_| crate::chain::read(&plain).map_err(|e| e.to_string()));
             let _ = std::fs::remove_file(&raw);
-            match r { Ok(c) if top.as_ref().map_or(true, |t| c.chain.n > t.1) => top = Some((j, c.chain.n, plain)), Ok(_) => {} Err(e) => why.push(format!("relay {j}: {e}")) }
+            match r { Ok(c) if top.as_ref().is_none_or(|t| c.chain.n > t.1) => top = Some((j, c.chain.n, plain)), Ok(_) => {} Err(e) => why.push(format!("relay {j}: {e}")) }
         }
         best.push(top.ok_or_else(|| format!("no valid copy of {}\n  {}", f.display(), why.join("\n  ")))?);
     }

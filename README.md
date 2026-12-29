@@ -1,5 +1,7 @@
 # zkp:// - pages that ask for a proof, general ZK programs, anonymous payments
 
+[![CI](https://github.com/CanDenizGokgedik/zk-protocol/actions/workflows/ci.yml/badge.svg)](https://github.com/CanDenizGokgedik/zk-protocol/actions/workflows/ci.yml)
+
 **Version 0.110. Research prototype, not audited.** The payment circuits use a trusted setup with a fixed seed: anyone who reads the code can make
 false payment proofs. Do not use it with real value or real personal data. The name is provisional.
 
@@ -133,6 +135,8 @@ With `tally choice 3` instead of `output choice` nobody can read a single vote, 
     python3 tools/count.py                       # sealed count: two sets can never both be locked
     python3 tools/prune.py                       # the rule for deleting old records
     python3 tools/witness.py                     # how many rolled-back relays strict mode survives
+
+[Every push](.github/workflows/ci.yml) runs all test suites, the four checks above and the linter on Linux with stable Rust.
 
 The other scripts in `tools/` are privacy and latency simulations and need `numpy`; each one explains itself at the top.
 

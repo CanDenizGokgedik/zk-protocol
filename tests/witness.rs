@@ -447,7 +447,7 @@ fn a_long_log_is_copied_once() {
     for _ in 0..60 { std::thread::sleep(Duration::from_millis(50)); assert!((1..4).all(|j| !d.0.join(format!("log{j}.copy0.0.new")).exists())); }
     assert_eq!([ino(1), ino(2), ino(3)], was);
     let to = d.0.join("resync");
-    zkproto::copy::restore(&p.c.net, &key(0), &[to.clone()]).unwrap();
+    zkproto::copy::restore(&p.c.net, &key(0), std::slice::from_ref(&to)).unwrap();
     assert!(std::fs::read(&to).unwrap() == log);
 }
 
@@ -498,7 +498,7 @@ fn a_shortened_log_is_copied_before_the_swap() {
     for c in &cs { assert!(c.until(0, n, Duration::from_secs(10))); }
     assert_eq!(again.load(SeqCst), 0);
     let to = d.0.join("resync");
-    assert_eq!(restore(&net, &key(0), &[to.clone()]).unwrap()[0].1, n);
+    assert_eq!(restore(&net, &key(0), std::slice::from_ref(&to)).unwrap()[0].1, n);
     assert!(std::fs::read(&to).unwrap() == std::fs::read(log(0)).unwrap());
     // with no copy holders left there is no wait, and one that does not answer cannot stall forever
     let alone = Owner::new(&net.id, &key(0), vec![log(0)]);
@@ -596,6 +596,6 @@ fn records_travel_with_the_number() {
         assert!(cs.until(0, c, Duration::from_secs(10)));
     }
     let to = d.0.join("resync");
-    restore(&net, &key(0), &[to.clone()]).unwrap();
+    restore(&net, &key(0), std::slice::from_ref(&to)).unwrap();
     assert!(std::fs::read(&to).unwrap() == std::fs::read(&log).unwrap());
 }
