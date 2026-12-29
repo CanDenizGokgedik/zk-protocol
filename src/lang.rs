@@ -838,6 +838,10 @@ fn unpack(mut b: &[u8]) -> Option<zk::Keys> {
         for (i, p) in full.into_iter().zip(parts?.into_iter().flatten()) { out[i] = p; }
         Some(out)
     }
+    // The decoder trusts the length inside the verifying key and allocates that much memory: a made-up number would crash the client.
+    let fixed = 32 + 3 * 64;
+    let n = u64::from_le_bytes(b.get(fixed..fixed + 8)?.try_into().ok()?);
+    if n > ((b.len() - fixed - 8) / 32) as u64 { return None; }
     let vk = VerifyingKey::<Bn254>::deserialize_compressed(&mut b).ok()?;
     let (beta_g1, delta_g1) = <(ark_bn254::G1Affine, ark_bn254::G1Affine)>::deserialize_compressed(&mut b).ok()?;
     let pk = ProvingKey::<Bn254> { vk, beta_g1, delta_g1, a_query: get(&mut b)?, b_g1_query: get(&mut b)?, b_g2_query: get(&mut b)?, h_query: get(&mut b)?, l_query: get(&mut b)? };
@@ -925,8 +929,11 @@ mod pack_tests {
         let many = |n: usize| { let mut x = b[..at].to_vec(); for _ in 0..5 { x.extend((n as u32).to_le_bytes()); x.extend(vec![0; n.div_ceil(8)]); } x };
         assert!(keys(&many(1000)).is_some() && keys(&many(MAX_POINTS)).is_some() && keys(&many(MAX_POINTS + 1)).is_none());
         let mut x = b.clone();
-        x[8 + 32 + 3 * 64..][..8].copy_from_slice(&(1u64 << 40).to_le_bytes());
-        assert!(keys(&x).is_none());
+        // 2^40 points: Linux refuses the memory and the process dies, macOS promises it; 2^64 - 1 panics everywhere
+        for n in [1 << 40, u64::MAX, k.pk.vk.gamma_abc_g1.len() as u64 + 1] {
+            x[8 + 32 + 3 * 64..][..8].copy_from_slice(&n.to_le_bytes());
+            assert!(keys(&x).is_none(), "{n}");
+        }
         // spare bits, and an empty point counted as present
         let mut k3 = keys(&b).unwrap();
         while k3.pk.a_query.len() % 8 != 3 { k3.pk.a_query.push(ark_bn254::G1Affine::zero()); }

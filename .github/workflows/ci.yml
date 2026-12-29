@@ -13,8 +13,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - run: rustc --version && cargo clippy --locked --all-targets -- -D warnings
+      - uses: actions/checkout@v5
+      # a fixed version: new lints of later versions should not break the build by themselves
+      - run: rustup toolchain install 1.100.1 --profile minimal --component clippy
+      - run: cargo +1.100.1 clippy --locked --all-targets --keep-going -- -D warnings
   models:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -23,7 +25,7 @@ jobs:
       matrix:
         tool: [model, count, prune, witness]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - run: python3 tools/${{ matrix.tool }}.py
   test:
     runs-on: ubuntu-latest
@@ -41,13 +43,13 @@ jobs:
           - --test cash --test chain --test growth --test token
           - --lib --bins --test attest --test batch --test lang --test letter --test notes --test run --test seal
     steps:
-      - uses: actions/checkout@v4
-      - run: cargo test --locked ${{ matrix.suites }} -- --test-threads=2
+      - uses: actions/checkout@v5
+      - run: cargo test --locked --no-fail-fast ${{ matrix.suites }} -- --test-threads=2
   examples:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - run: cargo build --locked --bin zkp --example apps
       - run: cargo run --locked --example apps
       - run: sh examples/cash.sh

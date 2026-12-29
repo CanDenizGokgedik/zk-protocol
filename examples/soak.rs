@@ -31,7 +31,8 @@ fn relay(a: &[String]) {
     println!("{} {open}", l.local_addr().unwrap());
     std::thread::spawn(move || for s in l.incoming().flatten() { let r = r.clone(); std::thread::spawn(move || { while let Some(m) = read_msg(&s) { if write_msg(&s, &Relay::serve(&r, &m)).is_err() { break; } } }); });
     if std::env::var("SINGLE").is_ok() { gate.line.never(); }
-    if let Ok(w) = std::env::var("WEEK").map(|x| x.parse::<f64>().unwrap()) { let r = r2; std::thread::spawn(move || for e in 1.. {
+    if let Ok(w) = std::env::var("WEEK").map(|x| x.parse::<f64>().unwrap()) { let r = r2; let mut e = 0; std::thread::spawn(move || loop {
+        e += 1;
         std::thread::sleep(Duration::from_secs_f64(w));
         let t = Instant::now();
         r.lock().unwrap().advance(e);

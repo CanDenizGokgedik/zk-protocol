@@ -1072,6 +1072,8 @@ fn the_age_of_a_prepared_spend_is_hidden() {
 fn concurrent_conflicting_requests_get_one_vote() {
     let mut a = client(100);
     let (net, p) = net(4, 1, 3, &[a.clone()]);
+    // two places, as on a machine with four cores: on a larger one the test would not see a full relay
+    net.0[0].lock().unwrap().gate = std::sync::Arc::new(Gate::new(2));
     let set = [a.reserve(&net, &p, p.all()).unwrap()];
     a.prepare(0, 0, &set).unwrap();
     let mut b = a.clone(); // two different steps from the same state
@@ -1088,7 +1090,7 @@ fn concurrent_conflicting_requests_get_one_vote() {
     let ev: Vec<_> = (0..8).map(|i| zkproto::gate::stamp(a.spend_msg(0, 0, &format!("event {i}"), &set).unwrap().0, zkproto::gate::WORK)).collect();
     one(race(&ev), "409 STATE_FORKED");
     // account steps: roll_seen gives a valid step that was not sent
-    let steps = [roll_seen(&p, &mut a), roll_seen(&p, &mut b)];
+    let steps = [roll_seen(&p, &mut a), roll_seen(&p, &mut b)].map(|m| zkproto::gate::stamp(m, WORK)); // without a stamp a full relay may answer 503
     let own: Vec<_> = a.pending.as_ref().unwrap().hidden.iter().map(|h| zk::anchor(h.0, h.1)).collect();
     Set::new(ROOTS, &own).upload(&net, &[0]);
     one(race(&steps), "409 STEP_CONFLICT");
