@@ -3,6 +3,10 @@ name = "zkproto"
 version = "0.0.1"
 edition = "2021"
 license = "Apache-2.0"
+description = "zkp:// - a zero-knowledge protocol for the internet (research prototype, not audited)"
+repository = "https://github.com/CanDenizGokgedik/zk-protocol"
+readme = "README.md"
+publish = false
 default-run = "zkproto"
 
 [dependencies]
