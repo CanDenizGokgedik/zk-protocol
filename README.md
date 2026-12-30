@@ -145,4 +145,4 @@ This is not a substitute for review: nobody but the author has checked the proof
 
 ## License
 
-[Apache License 2.0](LICENSE)
+[Apache License 2.0](LICENSE). See also [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md).
