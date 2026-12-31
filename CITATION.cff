@@ -1,0 +1,13 @@
+cff-version: 1.2.0
+message: "If you refer to this work, please cite it as below. It is a research prototype and has not been peer reviewed."
+type: software
+title: "zkp://: a zero-knowledge protocol for the internet"
+version: "0.110"
+license: Apache-2.0
+repository-code: "https://github.com/CanDenizGokgedik/zk-protocol"
+authors:
+  - alias: CanDenizGokgedik
+keywords:
+  - zero-knowledge proofs
+  - network protocols
+  - anonymous payments
