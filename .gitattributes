@@ -1,0 +1,3 @@
+# the same line endings on every system: scripts and .zk programs are read byte by byte
+* text=auto eol=lf
+Cargo.lock linguist-generated=true
