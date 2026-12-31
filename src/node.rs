@@ -291,6 +291,7 @@ impl Job {
         if (l.list && l.takes.is_empty()) != list.is_some() { return Err(if l.list { "the program asks for a list" } else { "the program uses no list" }.into()); }
         if l.publics.len() != public.len() { return Err("wrong number of public values".into()); }
         if name.chars().any(char::is_control) || name.len() > 200 { return Err("name is damaged or too long".into()); }
+        if until >= zk::EPOCHS { return Err(format!("impossible closing week: {until}")); } // it comes with the job folder; later sums with it must not overflow
         let list_id = match &from { Some((a, v)) => format!("notes|{}|{}", a.id, frs(v)).into_bytes(), None => list.as_ref().map_or(vec![], |l| l.bytes()) };
         let mut h = Sha256::new();
         for p in [b"zkp-job-v1", net.id.as_bytes(), l.id().as_bytes(), &vk, &until.to_be_bytes(), name.as_bytes(), frs(&public).as_bytes(), &list_id] { h.update((p.len() as u64).to_be_bytes()); h.update(p); }

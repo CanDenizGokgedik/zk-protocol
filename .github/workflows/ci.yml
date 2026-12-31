@@ -40,7 +40,7 @@ jobs:
           - --test node
           - --test web
           - --test witness
-          - --test cash --test chain --test growth --test token
+          - --test cash --test chain --test growth --test hostile --test token
           - --lib --bins --test attest --test batch --test lang --test letter --test notes --test run --test seal
     steps:
       - uses: actions/checkout@v5

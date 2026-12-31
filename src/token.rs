@@ -64,7 +64,7 @@ impl Till {
     fn redeem(&self, m: &Msg, epoch: u64) -> Option<()> {
         let mut f = m.get("pass").ok()?.split(',');
         let (p, t, tag) = (f.next()?.parse::<u64>().ok()?, id(f.next()?)?, id(f.next()?)?);
-        if p + 1 < epoch || p > epoch + 1 || self.used.lock().unwrap().get(&p).is_some_and(|u| u.contains(&t)) { return None; }
+        if p.abs_diff(epoch) > 1 || self.used.lock().unwrap().get(&p).is_some_and(|u| u.contains(&t)) { return None; }
         let same = |x: &Id| Sha256::digest(x);
         if same(&mac(&(input(&t) * self.key(p)?.invert()), p, m)) != same(&tag) { return None; }
         let mut u = self.used.lock().unwrap();

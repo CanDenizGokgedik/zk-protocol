@@ -800,7 +800,8 @@ impl Relay {
     fn now(&self, m: &Msg) -> R<u64> {
         let n = num::<u64>(m, "now")?;
         if self.replay { return Ok(n); }
-        if n + GRACE < self.epoch { return Err(format!("410 OLD_EPOCH {}", self.epoch)); }
+        // `n` is the sender's claim: an overflow here would panic under the relay's lock, and every later request would fail until a restart
+        if n.saturating_add(GRACE) < self.epoch { return Err(format!("410 OLD_EPOCH {}", self.epoch)); }
         if n > self.epoch + 1 { return Err(format!("425 FUTURE_EPOCH {}", self.epoch)); }
         Ok(n)
     }
