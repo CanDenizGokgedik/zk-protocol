@@ -128,6 +128,7 @@ With `tally choice 3` instead of `output choice` nobody can read a single vote, 
 ## Tests and tools
 
     cargo test -- --test-threads=4               # circuits, protocol, attacks, restarts, backups, command line
+    cargo test --test hostile                    # only the malformed messages and damaged files, about 10 seconds once built
     cargo run --release                          # 12 cities, 12 TCP relays, latency estimated from distance
     cargo run --example apps                     # anonymous vote, and an age proof without the birth year
     cargo run --release --example bench          # isolated proving times
