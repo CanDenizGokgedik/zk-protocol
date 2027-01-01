@@ -49,7 +49,7 @@ Guards see the number and time of entries, not the page, the answer or the mark.
 
 **Limits of pages.** (a) The site sees your network address and the time. In a short list you may be guessed; the consent screen warns below 50 people. (b) A list leaf is a hash of the member number and the attributes: whoever knows your number and the list can find your birth year by trying. Give the number only to the issuer.
 (c) An issuer can add members who do not exist, give one person two records, and, together with a site, prepare a personal signed list. (d) Cards can be lent. (e) A removed member can still enter sites that use an old list. (f) Every proof downloads the proving key (about 1.6 MB for a small program, 11 MB for a large one) and the whole
-list (at most 16,384 people, 512 KB). The key is not cached, because the site would otherwise see that you had been there before. (g) 64 slow connections can keep a site busy. (h) Answers are stored in order of arrival, so a site can match votes with times and addresses.
+list (at most 16,384 people, 512 KB). The key is not cached, because the site would otherwise see that you had been there before. (g) A site serves 64 connections at once. When it is full, the address with the most connections loses its oldest waiting one, so silent connections from one address do not shut others out; an attacker with many addresses, or behind the same address as the visitor, still can. A visit ends after five minutes on both sides. (h) Answers are stored in order of arrival, so a site can match votes with times and addresses.
 
 *Novelty:* none. Anonymous credentials, scoped marks, channel binding and circuit languages (Circom, Noir and others) are known.
 

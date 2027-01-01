@@ -9,7 +9,7 @@
 //! it is also the one verifying the proof, so no trusted setup is needed.
 //! The `ask` in the proof is the hash of the whole handshake on both sides (S, E, F, path): the proof is valid only on that connection. A malicious site cannot
 //! carry it to another site, and a listener cannot reuse it.
-use crate::{chain::Book, guard::{Guards, PAD}, node::Network, lang::{self, Circuit, Lang}, list::List, run, wire::*, zk};
+use crate::{chain::Book, door::{Door, Limits, Pass, State, Timed}, guard::{Guards, PAD}, node::Network, lang::{self, Circuit, Lang}, list::List, run, wire::*, zk};
 use ark_bn254::Fr;
 use chacha20poly1305::{aead::{Aead, KeyInit, Payload}, ChaCha20Poly1305, Nonce};
 use sha2::{Digest, Sha256};
@@ -17,13 +17,15 @@ use std::collections::{HashMap, HashSet};
 use std::io::{Error, ErrorKind, Read, Result, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
-use std::sync::{atomic::{AtomicU64, AtomicUsize, Ordering::SeqCst}, Arc, Mutex};
-use std::time::{Duration, SystemTime};
+use std::sync::{atomic::{AtomicU64, Ordering::SeqCst}, Arc, Mutex};
+use std::time::{Duration, Instant, SystemTime};
 use x25519_dalek::{PublicKey, StaticSecret};
 
 pub const MAX_PAGE: usize = 16 << 20;
 const MAX_REQ: usize = 16 << 10;
-const BUSY: usize = 64;
+/// Connections a site serves at once, and the longest a visit may take: downloading the largest key and page over a slow line, and making the proof in between.
+pub const DOOR: Limits = Limits { busy: 64, carry: 0, life: Duration::from_secs(300), room: 0, strict: false, copies: false };
+/// The visitor gives up when the site says nothing for this long.
 const PATIENCE: Duration = Duration::from_secs(30);
 pub(crate) fn bad(s: impl Into<String>) -> Error { Error::new(ErrorKind::InvalidData, s.into()) }
 
@@ -129,25 +131,27 @@ impl Wallet for NoWallet { fn prove(&self, _: &Url, _: &Need, _: Fr, _: Fetch) -
 /// Opens an address; makes and shows a proof if needed. Returns the page.
 pub fn get(url: &Url, wallet: &dyn Wallet) -> Result<Vec<u8>> { visit(url, wallet).map(|x| x.1) }
 /// Like `get`; also returns the page's real address (`/index.html` instead of `/`).
-pub fn visit(url: &Url, wallet: &dyn Wallet) -> Result<(Url, Vec<u8>)> {
-    match once(url, wallet)? {
+pub fn visit(url: &Url, wallet: &dyn Wallet) -> Result<(Url, Vec<u8>)> { visit_within(url, wallet, DOOR.life) }
+/// Gives up after `life`, redirect included: a site sending byte by byte cannot hold the visitor longer.
+pub fn visit_within(url: &Url, wallet: &dyn Wallet, life: Duration) -> Result<(Url, Vec<u8>)> {
+    let end = Instant::now() + life;
+    match once(url, wallet, end)? {
         Ok(b) => Ok((url.clone(), b)),
         Err(path) => { // only within the same site, and once
             let u = Url::parse(&format!("zkp://{}@{}{path}", hex(&url.site), url.host)).filter(|u| u.host == url.host).ok_or(bad("damaged redirect"))?;
-            let b = once(&u, wallet)?.map_err(|_| bad("redirect loop"))?;
+            let b = once(&u, wallet, end)?.map_err(|_| bad("redirect loop"))?;
             Ok((u, b))
         }
     }
 }
-fn once(url: &Url, wallet: &dyn Wallet) -> Result<std::result::Result<Vec<u8>, String>> {
-    let s = TcpStream::connect(&url.host)?;
-    s.set_read_timeout(Some(PATIENCE))?;
+fn once(url: &Url, wallet: &dyn Wallet, end: Instant) -> Result<std::result::Result<Vec<u8>, String>> {
+    let s = Timed::new(TcpStream::connect(&url.host)?, end).quiet(PATIENCE);
     let (e, site) = (StaticSecret::random_from_rng(rand::rngs::OsRng), PublicKey::from(url.site)); // needed twice, deleted when the session ends
     let (epub, h1) = (PublicKey::from(&e).to_bytes(), first(&url.site, PublicKey::from(&e).as_bytes()));
     let es = split(&e.diffie_hellman(&site))?;
     let hello = Seal::new(&es, &h1, "hello").put(Msg::new("GET").with("path", &url.path).encode().as_bytes(), &h1);
-    send(&s, &[&epub[..], &hello].concat())?;
-    let r = recv(&s, 32 + MAX_PAGE + 64)?;
+    send(s.clone(), &[&epub[..], &hello].concat())?;
+    let r = recv(s.clone(), 32 + MAX_PAGE + 64)?;
     if r.len() < 32 { return Err(bad("short answer")); }
     let f: [u8; 32] = r[..32].try_into().unwrap();
     let ef = split(&e.diffie_hellman(&PublicKey::from(f)))?;
@@ -162,13 +166,13 @@ fn once(url: &Url, wallet: &dyn Wallet) -> Result<std::result::Result<Vec<u8>, S
         once: m.get("once").ok().and_then(Once::parse).ok_or(bad("damaged condition"))?, list: if body.is_empty() { None } else { Some(List::read(&body).ok_or(bad("the list's signature does not match"))?) },
         bans: m.get("bans").map_or(Some(vec![]), |b| Ban::list(&String::from_utf8(unhex(b)?).ok()?)).ok_or(bad("damaged ban list"))? };
     let mut fetch = || {
-        send(&s, &out.put(Msg::new("KEYS").with("form", "2").encode().as_bytes(), &h2))?;
-        let (m, b) = open(&inn.get(&recv(&s, MAX_PAGE + 64 + MAX_REQ)?, &h2)?)?;
+        send(s.clone(), &out.put(Msg::new("KEYS").with("form", "2").encode().as_bytes(), &h2))?;
+        let (m, b) = open(&inn.get(&recv(s.clone(), MAX_PAGE + 64 + MAX_REQ)?, &h2)?)?;
         if m.head == "200 KEYS" { Ok(b) } else { Err(bad(m.head)) }
     };
     let p = wallet.prove(url, &need, ask(&h2), &mut fetch).map_err(bad)?;
-    send(&s, &out.put(Msg::new("PROOF").with("marks", frs(&p.marks)).with("outs", frs(&p.outs)).with("proof", hex(&p.proof)).encode().as_bytes(), &h2))?;
-    let (m, body) = open(&inn.get(&recv(&s, MAX_PAGE + 64 + MAX_REQ)?, &h2)?)?;
+    send(s.clone(), &out.put(Msg::new("PROOF").with("marks", frs(&p.marks)).with("outs", frs(&p.outs)).with("proof", hex(&p.proof)).encode().as_bytes(), &h2))?;
+    let (m, body) = open(&inn.get(&recv(s.clone(), MAX_PAGE + 64 + MAX_REQ)?, &h2)?)?;
     if m.head == "200 OK" { Ok(Ok(body)) } else { Err(bad(m.head)) }
 }
 /// Header + body
@@ -329,10 +333,10 @@ impl Site {
             _ => pack(&Msg::new("500 UNREADABLE"), &[]),
         }
     }
-    pub fn answer(&self, s: &TcpStream) -> Result<()> {
-        s.set_read_timeout(Some(PATIENCE))?;
-        s.set_write_timeout(Some(PATIENCE))?;
-        let r = recv(s, MAX_REQ)?;
+    /// While it waits for the visitor, to send or to receive, the connection may be dropped to make room (`door.rs`).
+    fn answer(&self, pass: &Pass) -> Result<()> {
+        let s = &mut pass.s.clone();
+        let r = recv(&mut *s, MAX_REQ)?;
         if r.len() < 32 { return Err(bad("short request")); }
         let e: [u8; 32] = r[..32].try_into().unwrap();
         let h1 = first(PublicKey::from(&self.key).as_bytes(), &e);
@@ -364,14 +368,16 @@ impl Site {
                 say
             }
         };
-        send(s, &[&f[..], &out.put(&say, &h2)].concat())?;
+        send(&mut *s, &[&f[..], &out.put(&say, &h2)].concat())?;
         let Some((p, g, root, once, public)) = asked else { return Ok(()) };
-        let (mut m, _) = open(&inn.get(&recv(s, MAX_REQ)?, &h2)?)?;
+        let (mut m, _) = open(&inn.get(&recv(&mut *s, MAX_REQ)?, &h2)?)?;
         if m.head == "KEYS" {
             let k = if m.get("form") == Ok("2") { &g.small } else { &g.pk };
-            send(s, &out.put(&if k.is_empty() { Msg::new("426 OLD_CLIENT").encode().into_bytes() } else { pack(&Msg::new("200 KEYS"), k) }, &h2))?;
-            m = open(&inn.get(&recv(s, MAX_REQ)?, &h2)?)?.0;
+            send(&mut *s, &out.put(&if k.is_empty() { Msg::new("426 OLD_CLIENT").encode().into_bytes() } else { pack(&Msg::new("200 KEYS"), k) }, &h2))?;
+            m = open(&inn.get(&recv(&mut *s, MAX_REQ)?, &h2)?)?.0;
         }
+        // a visitor whose connection is already gone must not lose a one-time entry
+        if !pass.state(State::Working) { return Err(ErrorKind::ConnectionAborted.into()); }
         let (marks, outs, proof) = (m.frs("marks").unwrap_or_default(), m.frs("outs").unwrap_or_default(), m.get("proof").ok().and_then(unhex).unwrap_or_default());
         let scope = scope(PublicKey::from(&self.key).as_bytes(), path, once);
         // the numbers are checked one by one: otherwise the boundary between marks and outputs could be shifted
@@ -380,18 +386,20 @@ impl Site {
         let say = if !ok { pack(&Msg::new("403 INVALID_PROOF"), &[]) }
             else if let Some(why) = if once == Once::No { None } else { self.first_time(&marks, scope, &note())? } { pack(&Msg::new(why), &[]) }
             else { self.page(p) };
-        send(s, &out.put(&say, &h2))
+        // a one-time entry is already used up: its page is not cut off to make room, and holding a place this way costs an entry each time
+        if once == Once::No { pass.state(State::Idle); }
+        send(&mut *s, &out.put(&say, &h2))
     }
-    /// Each connection in its own thread; at most `BUSY` connections at once, the rest are closed.
-    pub fn serve(self: Arc<Self>, l: TcpListener) {
-        struct Busy(Arc<AtomicUsize>);
-        impl Drop for Busy { fn drop(&mut self) { self.0.fetch_sub(1, SeqCst); } }
-        let busy = Arc::new(AtomicUsize::new(0));
-        for s in l.incoming().flatten() {
-            let slot = Busy(busy.clone());
-            if busy.fetch_add(1, SeqCst) >= BUSY { continue; }
+    /// Each connection in its own thread. When the site is full, the address with the most connections loses its oldest waiting one: someone who opens connections and stays silent cannot shut others out.
+    pub fn serve(self: Arc<Self>, l: TcpListener) { self.serve_with(l, DOOR) }
+    pub fn serve_with(self: Arc<Self>, l: TcpListener, lim: Limits) {
+        let door = Door::new(lim);
+        for s in l.incoming() {
+            // out of file descriptors: make room instead of spinning
+            let Ok(s) = s else { door.relieve(); std::thread::sleep(Duration::from_millis(10)); continue };
+            let Some(pass) = door.enter(s) else { continue };
             let me = self.clone();
-            std::thread::spawn(move || { let _slot = slot; let _ = me.answer(&s); });
+            std::thread::spawn(move || { let _ = me.answer(&pass); });
         }
     }
 }

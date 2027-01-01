@@ -10,10 +10,12 @@ impl Default for Limits { fn default() -> Self { Limits { busy: 256, carry: 128,
 
 /// TCP connection with a deadline fixed at the start: the other side cannot stretch it by sending byte by byte.
 #[derive(Clone)]
-pub struct Timed { s: Arc<TcpStream>, end: Instant }
+pub struct Timed { s: Arc<TcpStream>, end: Instant, quiet: Duration }
 impl Timed {
-    pub fn new(s: TcpStream, end: Instant) -> Self { Timed { s: Arc::new(s), end } }
-    fn left(&self) -> Result<Option<Duration>> { self.end.checked_duration_since(Instant::now()).filter(|d| !d.is_zero()).map(Some).ok_or(ErrorKind::TimedOut.into()) }
+    pub fn new(s: TcpStream, end: Instant) -> Self { Timed { s: Arc::new(s), end, quiet: Duration::MAX } }
+    /// Also gives up when nothing moves for `quiet`.
+    pub fn quiet(self, quiet: Duration) -> Self { Timed { quiet, ..self } }
+    fn left(&self) -> Result<Option<Duration>> { self.end.checked_duration_since(Instant::now()).filter(|d| !d.is_zero()).map(|d| Some(d.min(self.quiet))).ok_or(ErrorKind::TimedOut.into()) }
 }
 impl Read for Timed { fn read(&mut self, b: &mut [u8]) -> Result<usize> { self.s.set_read_timeout(self.left()?)?; (&*self.s).read(b) } }
 impl Write for Timed {
@@ -61,7 +63,13 @@ impl Door {
     }
 }
 impl Pass {
-    pub fn state(&self, s: State) { if let Some(x) = self.door.st.lock().unwrap().get_mut(&self.id) { x.state = s; x.since = Instant::now(); } }
+    /// False if the connection was dropped to make room in the meantime.
+    pub fn state(&self, s: State) -> bool {
+        let mut st = self.door.st.lock().unwrap();
+        let Some(x) = st.get_mut(&self.id) else { return false };
+        (x.state, x.since) = (s, Instant::now());
+        true
+    }
     /// Takes a carrying place. `to`: connection to the other relay; closed as well on eviction.
     pub fn carry(&self, to: TcpStream) -> Option<Timed> {
         let mut st = self.door.st.lock().unwrap();

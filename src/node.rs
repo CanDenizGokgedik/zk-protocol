@@ -124,7 +124,7 @@ pub(crate) fn via(net: &Network, i: usize, pass: &crate::door::Pass, c: &mut Lin
     let to = to.parse().ok().filter(|t| *t != i && *t < net.p.n);
     let Some(t) = to.and_then(|t| net.tcp(t, 20)) else { let _ = c.say(&Msg::new("502 NO_ROUTE")); return true };
     let Some(mut t) = pass.carry(t) else { let _ = c.say(&Msg::new("503 FULL")); return true };
-    if c.say(&Msg::new("200 OK")).is_ok() { let _ = c.carry(&mut t, &|w| pass.state(if w { State::Routed } else { State::Idle })); }
+    if c.say(&Msg::new("200 OK")).is_ok() { let _ = c.carry(&mut t, &|w| { pass.state(if w { State::Routed } else { State::Idle }); }); }
     true
 }
 /// Runs a relay. `log` is the record of its votes; if deleted the relay forgets its old votes, and it goes silent if the other relays show this (`witness.rs`).

@@ -382,6 +382,32 @@ fn garbage_does_not_stop_the_site() {
     assert_eq!(get(&h.at("/open.txt"), &NoWallet).unwrap(), b"everyone");
 }
 
+/// Connections that stay silent, or ask for a page and never read it, fill the site. Real visitors still get in, also with a proof.
+#[test]
+fn silent_connections_do_not_shut_visitors_out() {
+    let h = host("silent", 8, 2008);
+    let at = h.at("/").host;
+    let hold: Vec<_> = (0..200).map(|i| { let mut s = TcpStream::connect(&at).unwrap(); if i % 2 == 0 { let _ = s.write_all(&[0, 0]); } s }).collect();
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    for _ in 0..3 { assert_eq!(get(&h.at("/open.txt"), &NoWallet).unwrap(), b"everyone"); }
+    assert_eq!(get(&h.at("/secret.txt"), &wallet(5, 1990, 2008)).unwrap(), b"SECRET-TEXT");
+    drop(hold);
+}
+/// A site that sends its answer byte by byte cannot hold a visitor for as long as it likes.
+#[test]
+fn a_dripping_site_is_left_on_time() {
+    use std::time::{Duration, Instant};
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    let u = Url::parse(&format!("zkp://{}@{}/", "09".repeat(32), l.local_addr().unwrap())).unwrap();
+    std::thread::spawn(move || for mut s in l.incoming().flatten() {
+        let _ = s.write_all(&[0, 16, 0, 0]);
+        while s.write_all(&[1]).is_ok() { std::thread::sleep(Duration::from_millis(50)); }
+    });
+    let t = Instant::now();
+    assert!(visit_within(&u, &NoWallet, Duration::from_secs(2)).is_err());
+    assert!(t.elapsed() >= Duration::from_secs(1) && t.elapsed() < Duration::from_secs(10), "{:?}", t.elapsed());
+}
+
 /// A misbehaving visitor of unknown identity: the site bans that visit, its owner cannot enter again, and who it is stays hidden.
 #[test]
 fn a_visit_can_be_banned_without_knowing_the_visitor() {
