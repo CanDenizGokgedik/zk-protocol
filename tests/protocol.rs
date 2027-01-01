@@ -1115,14 +1115,22 @@ fn concurrent_writes_are_durable_before_the_answer_and_replay() {
     let mut ms: Vec<_> = certs(&p, 60); // writes independent of each other
     ms.extend((0..4).map(|i| a.spend_msg(0, 0, &format!("event {i}"), &set).unwrap().0)); // four conflicting spends
     let ms: Vec<_> = ms.iter().cycle().take(2 * ms.len()).cloned().collect(); // all twice: a repeat must wait for the first write too
+    // The four spends share one stamp, so a full relay turns three of them away with 503 and decides nothing. Ask again like a client:
+    // otherwise a spend whose first copy was turned away could win with its second, and count once.
+    let say = |m: &Msg| loop { let h = net.call(0, m).unwrap().head; if !h.starts_with("503 BUSY") { return h; } std::thread::sleep(std::time::Duration::from_millis(5)); };
+    // the relay starts out full, as happens on a small machine
+    let gate = std::sync::Arc::new(Gate::new(2));
+    net.0[0].lock().unwrap().gate = gate.clone();
+    let full = [gate.enter(WORK).unwrap(), gate.enter(WORK).unwrap()];
     let heads: Vec<String> = std::thread::scope(|s| {
-        let hs: Vec<_> = (0..16).map(|k| { let (ms, net) = (&ms, &net); s.spawn(move || ms.iter().skip(k).step_by(16).map(|m| (m, net.call(0, m).unwrap().head)).map(|(m, h)| {
-            if h == "200 ACK" { assert_eq!(net.call(0, m).unwrap().head, "200 ACK"); }
+        s.spawn(move || { std::thread::sleep(std::time::Duration::from_millis(50)); drop(full); });
+        let hs: Vec<_> = (0..16).map(|k| { let (ms, say) = (&ms, &say); s.spawn(move || ms.iter().skip(k).step_by(16).map(|m| (m, say(m))).map(|(m, h)| {
+            if h == "200 ACK" { assert_eq!(say(m), "200 ACK"); }
             h
         }).collect::<Vec<_>>()) }).collect();
         hs.into_iter().flat_map(|h| h.join().unwrap()).collect()
     });
-    assert_eq!(heads.iter().filter(|h| *h == "200 ACK").count(), 2); // a single event, asked twice
+    assert_eq!(heads.iter().filter(|h| *h == "200 ACK").count(), 2, "{heads:?}"); // a single event, asked twice
     let (w, s, k) = net.0[0].lock().unwrap().durable().unwrap();
     assert!(w == s && k <= w, "written {w}, synced {s}, syncs {k}");
     let say = |m: &Msg| { let r = net.call(0, m).unwrap(); (r.head, r.f.get("sig").cloned()) };
