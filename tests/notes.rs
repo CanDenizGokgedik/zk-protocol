@@ -101,7 +101,7 @@ fn on_day(d: &Path, old: Option<(&Network, &Path)>, days: u64) -> (Network, Path
 }
 fn go(n: &Network, d: &Path, j: &Job, sk: u64, typed: &[(&str, u64)], held: &[Note]) -> Result<(Msg, Vec<Note>), String> { pay(n, d, j, sk, typed, held, &[]).map(|r| (r.0, r.1)) }
 fn pay(n: &Network, d: &Path, j: &Job, sk: u64, typed: &[(&str, u64)], held: &[Note], to: &[Fr]) -> Result<(Msg, Vec<Note>, Vec<Sent>), String> {
-    let c = Card { sk: sk.into(), facts: vec![], list: None, typed: typed.iter().map(|(k, v)| (k.to_string(), *v)).collect(), allow: Some(j.id.clone()), hits: None };
+    let c = Card { sk: sk.into(), facts: vec![], list: None, typed: typed.iter().map(|(k, v)| (k.to_string(), *v)).collect(), allow: Some(j.id.clone()), hits: None, turns: None };
     let (mut got, mut out) = (vec![], vec![]);
     let m = j.join_with(n, &c, &std::fs::read(d.join(&j.name).join("key.pk")).unwrap(), true, held, to, &mut |x, s| { (got, out) = (x.to_vec(), s.to_vec()); Ok(()) })?;
     Ok((m, got, out))
@@ -120,7 +120,7 @@ fn a_private_result_moves_through_three_jobs() {
     let got: Vec<_> = [(1, 80), (2, 30), (3, 60)].iter().map(|(sk, p)| go(&n, d, &a, *sk, &[("points", *p)], &[]).unwrap()).collect();
     let stray = go(&n, d, &other, 1, &[("points", 99)], &[]).unwrap();
     // nothing is sent for a note that cannot be stored
-    let c = Card { sk: 4.into(), facts: vec![], list: None, typed: HashMap::from([("points".into(), 5)]), allow: Some(a.id.clone()), hits: None };
+    let c = Card { sk: 4.into(), facts: vec![], list: None, typed: HashMap::from([("points".into(), 5)]), allow: Some(a.id.clone()), hits: None, turns: None };
     assert!(a.join(&n, &c, &std::fs::read(d.join("exam/key.pk")).unwrap(), true).unwrap_err().contains("--keep"));
     const NEXT: &str = "input choice\ntake points\nassert points >= 50\ngive points - 50\noutput choice";
     assert!(open(&n, "early", NEXT, Some("exam")).err().unwrap().contains("still open"));
@@ -263,7 +263,7 @@ fn only_the_receiver_opens_a_sent_note() {
     assert!(circuit(t, 6, &[], std::slice::from_ref(&note)).solve(&[sent[0].leaf()]).is_ok());
     for (me, blind) in [(5, Fr::from(11)), (5, to[0]), (6, 12.into())] { assert!(circuit(t, me, &[], &[Note { blind, ..note.clone() }]).solve(&[sent[0].leaf()]).is_err()); }
     // two equal notes to one address are a single note and the receiver would lose one: the client does not send them
-    let card = Card { sk: 5.into(), facts: vec![], list: None, typed: HashMap::from([("a".into(), 3)]), allow: None, hits: None };
+    let card = Card { sk: 5.into(), facts: vec![], list: None, typed: HashMap::from([("a".into(), 3)]), allow: None, hits: None, turns: None };
     let fill = |to: &[Fr]| card.fill(Lang::parse("input a\nsend a\nsend a").unwrap(), &[], &[], &[], to, 0, 77.into(), 0u64.into(), None).err();
     assert!(fill(&to).is_none() && fill(&[to[0], to[0]]).unwrap().contains("the same address"));
     // address text: every single-letter error is caught

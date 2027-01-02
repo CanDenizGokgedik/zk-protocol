@@ -285,7 +285,7 @@ impl Wallet for Yes { fn prove(&self, u: &Url, n: &Need, a: Fr, k: Fetch) -> Res
 fn a_lying_site_cannot_stop_a_visitor() {
     let _alone = ALONE.lock().unwrap_or_else(|e| e.into_inner());
     let list = List::sign(&[3; 32], 1, [5, 6].map(|k| lang::card(lang::id(Fr::from(k as u64)), &[1990])).into());
-    let card = Card { sk: 5u64.into(), facts: vec![("born".into(), 1990)], list: Some(list.clone()), typed: HashMap::from([("k#0".into(), 1), ("k#1".into(), 2), ("k#2".into(), 3)]), allow: None, hits: None };
+    let card = Card { sk: 5u64.into(), facts: vec![("born".into(), 1990)], list: Some(list.clone()), typed: HashMap::from([("k#0".into(), 1), ("k#1".into(), 2), ("k#2".into(), 3)]), allow: None, hits: None, turns: None };
     let progs = [lang::AGE, lang::MEMBER, "public p[3]\nassert pick(p, me - me + 1) == p[1] and sum(p) == p[1] + p[2] + p[3]\noutput y = p[2]", "input k[3] \"Three\"\npublic w[40]\nfor i in 1..3: assert k[i] <= w[i] or div(k[i], k[1]) >= 0\noutput z = k[2]",
         "secret born\npublic a\nlist members\nmember card(id(me), born)\nunbanned\nassert min(a, 3) <= mod(7, 4)\nmark me"];
     let good = |t: &str| {

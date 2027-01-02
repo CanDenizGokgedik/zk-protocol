@@ -20,6 +20,8 @@
 //!   def age(y, year) = year - y     function; expanded where it is called, uses only its own values
 //!   mark me                         one-time mark: H(expression, scope); the scope is set by the protocol, not by the other side
 //!
+//!   mark me times 3                 up to 3 marks per person and scope that cannot be linked; which one it is stays hidden (pages only)
+//!
 //! Expressions: + - *  == != < <= > >=  and or not  if(cond, a, b)  hash(..)  id(x)  card(identity, facts..)  div(a, b)  mod(a, b)  min(a, b)  max(a, b)  'text'
 //! Numbers are field elements; both sides of `<` and the like must be below 2^64, otherwise no proof can be made.
 //! `div` is integer division; if b is 0 no proof can be made (even in the branch of `if` that is not taken: both are computed).
@@ -50,6 +52,10 @@ const MAX_DEEP: usize = 40;
 /// An array for `pick` and `sum` has at most this many elements.
 const MAX_PICK: usize = 256;
 const MAX_SIZE: usize = 1 << 16;
+/// `mark .. times n`: n is at most this.
+const MAX_TIMES: u64 = 1000;
+/// The secret number of the entry, 1..n. Not a name a program can write.
+pub const TURN: &str = "#turn";
 
 pub fn id(sk: Fr) -> Fr { h(1000, &[sk]) }
 /// Leaf of a list. The number of facts is in the domain name: `card(k, a)` cannot be confused with `card(k, a, 0)`.
@@ -62,7 +68,7 @@ enum E { Num(Fr), Name(String), Op(&'static str, Box<E>, Box<E>), Call(String, V
 enum S { Let(String, E), Assert(E), Member(E), Output(E), Mark(E), Tally(String), Give(Vec<E>), Send(Vec<E>), Take(Vec<String>), Unbanned }
 /// A parsed program. `text` is the simplified text without comments: it is the program's identity and what the consent screen shows.
 #[derive(Clone, Debug)]
-pub struct Lang { pub text: String, pub secrets: Vec<String>, pub inputs: Vec<(String, String)>, pub publics: Vec<String>, pub outputs: Vec<String>, pub list: bool, /** has an `unbanned` line */ pub unbanned: bool, pub marks: usize, pub members: usize, /** the `tally` line: (value, number of options) */ pub tally: Option<(String, usize)>, /** the `give` and `send` lines in order; `true`: `send` */ pub gives: Vec<bool>, /** number of values of each `take` */ pub takes: Vec<usize>, lines: Vec<String>, /** the line of each `output` value */ told: Vec<String>, /** name of an array -> names of its values, in order */ pub(crate) arrays: HashMap<String, (String, Vec<String>)>, /** the public values do not fit: the proof's input is their hash */ pub wide: bool, defs: Defs, body: Vec<S>, /** the line and loop values each step of `body` came from */ from: Vec<String> }
+pub struct Lang { pub text: String, pub secrets: Vec<String>, pub inputs: Vec<(String, String)>, pub publics: Vec<String>, pub outputs: Vec<String>, pub list: bool, /** has an `unbanned` line */ pub unbanned: bool, pub marks: usize, /** `mark .. times n`: n; 0 without it */ pub turns: u64, pub members: usize, /** the `tally` line: (value, number of options) */ pub tally: Option<(String, usize)>, /** the `give` and `send` lines in order; `true`: `send` */ pub gives: Vec<bool>, /** number of values of each `take` */ pub takes: Vec<usize>, lines: Vec<String>, /** the line of each `output` value */ told: Vec<String>, /** name of an array -> names of its values, in order */ pub(crate) arrays: HashMap<String, (String, Vec<String>)>, /** the public values do not fit: the proof's input is their hash */ pub wide: bool, defs: Defs, body: Vec<S>, /** the line and loop values each step of `body` came from */ from: Vec<String> }
 
 #[derive(Clone, Debug, PartialEq)]
 enum T { Num(u64), Text(String), Name(String), Sym(&'static str) }
@@ -216,7 +222,7 @@ fn kind(e: &E, env: &HashMap<String, Kind>) -> Result<Kind, String> {
 impl Lang {
     pub fn parse(src: &str) -> Result<Lang, String> {
         if src.len() > MAX_SRC { return Err("program too long".into()); }
-        let mut l = Lang { text: String::new(), secrets: vec![], inputs: vec![], publics: vec![], outputs: vec![], list: false, unbanned: false, marks: 0, members: 0, tally: None, gives: vec![], takes: vec![], lines: vec![], told: vec![], arrays: HashMap::new(), wide: false, defs: HashMap::new(), body: vec![], from: vec![] };
+        let mut l = Lang { text: String::new(), secrets: vec![], inputs: vec![], publics: vec![], outputs: vec![], list: false, unbanned: false, marks: 0, turns: 0, members: 0, tally: None, gives: vec![], takes: vec![], lines: vec![], told: vec![], arrays: HashMap::new(), wide: false, defs: HashMap::new(), body: vec![], from: vec![] };
         let (mut env, mut left) = (HashMap::from([("me".to_string(), (false, true))]), MAX_NODES);
         for (no, raw) in src.lines().enumerate() {
             l.line(raw, &mut env, &mut left).map_err(|e| format!("line {}: {e}", no + 1))?;
@@ -387,6 +393,15 @@ impl Lang {
             "assert" | "member" | "mark" => {
                 let e = p.whole()?;
                 let k = kind(&e, env)?.0;
+                let e = if word == "mark" && p.peek() == Some(&T::Name("times".into())) {
+                    let Some(T::Num(n @ 2..=MAX_TIMES)) = t.get(p.i + 1).cloned() else { return Err(format!("times needs a number from 2 to {MAX_TIMES}: mark me times 3")) };
+                    p.i += 2;
+                    if k { return Err("a number is needed here".into()); }
+                    if std::mem::replace(&mut self.turns, n) > 0 { return Err("at most one times".into()); }
+                    let (turn, num) = (|| Box::new(E::Name(TURN.into())), |n: u64| Box::new(E::Num(n.into())));
+                    self.body.push(S::Assert(E::Op("and", Box::new(E::Op(">=", turn(), num(1))), Box::new(E::Op("<=", turn(), num(n))))));
+                    E::Call("hash".into(), vec![e, *turn()])
+                } else { e };
                 if k != (word == "assert") { return Err(if k { "a number is needed here" } else { "assert needs a condition" }.into()); }
                 self.body.push(match word {
                     "assert" => S::Assert(e),
@@ -621,6 +636,8 @@ impl Circuit {
         let (blinds, notes) = (vec![z; l.gives.len() - l.sends()], l.takes.iter().map(|n| Note { blind: z, exp: 0, vals: vec![z; *n] }).collect());
         let (once, to) = (vec![z; l.once()], vec![z; l.sends()]);
         let keys = vec![Pt::generator(); l.tally.as_ref().map_or(0, |t| t.1)];
+        let mut secret: HashMap<_, _> = secret;
+        if l.turns > 0 { secret.insert(TURN.into(), Fr::from(1u64)); }
         Circuit { l, x: Inputs { bans: Bans::new(&[]).unwrap(), until: 0, scope: z, ask: z, secret, public: vec![z; p], root: z, paths: vec![Path::empty(); k], marks: vec![z; m], outs: vec![z; o], keys, r: None, blinds, to, notes, once } }
     }
     pub fn public(&self) -> Vec<Fr> { public(&self.l, self.x.until, &self.x.marks, &self.x.once, self.x.scope, self.x.ask, self.x.root, &self.x.public, &self.x.outs) }
@@ -642,6 +659,7 @@ impl Circuit {
         } else { publics[..l.publics.len()].to_vec() };
         let mut env: HashMap<String, V> = l.publics.iter().cloned().zip(named).collect();
         for n in l.secrets.iter().chain(l.inputs.iter().map(|x| &x.0)).chain([&"me".to_string()]) { env.insert(n.clone(), wit(cs, *x.secret.get(n).ok_or(SynthesisError::AssignmentMissing)?)?); }
+        if l.turns > 0 { env.insert(TURN.into(), wit(cs, *x.secret.get(TURN).ok_or(SynthesisError::AssignmentMissing)?)?); }
         let (mut mi, mut oi, mut li, mut gi, mut si, mut ti) = (0, 0, 0, 0, 0, 0);
         if x.blinds.len() + l.sends() != l.gives.len() || x.to.len() != l.sends() || x.notes.iter().map(|n| n.vals.len()).ne(l.takes.iter().copied()) { return Err(SynthesisError::AssignmentMissing); }
         let me = env["me"].clone();

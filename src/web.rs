@@ -173,7 +173,9 @@ fn once(url: &Url, wallet: &dyn Wallet, end: Instant) -> Result<std::result::Res
     let p = wallet.prove(url, &need, ask(&h2), &mut fetch).map_err(bad)?;
     send(s.clone(), &out.put(Msg::new("PROOF").with("marks", frs(&p.marks)).with("outs", frs(&p.outs)).with("proof", hex(&p.proof)).encode().as_bytes(), &h2))?;
     let (m, body) = open(&inn.get(&recv(s.clone(), MAX_PAGE + 64 + MAX_REQ)?, &h2)?)?;
-    if m.head == "200 OK" { Ok(Ok(body)) } else { Err(bad(m.head)) }
+    if m.head == "200 OK" { return Ok(Ok(body)); }
+    if Lang::parse(&need.program).is_ok_and(|l| l.turns > 0) { match &m.head[..] { ENTERED => return Err(bad(AGAIN)), UNGUARDED => return Err(bad(LOST)), _ => {} } }
+    Err(bad(m.head))
 }
 /// Header + body
 pub(crate) fn pack(head: &Msg, body: &[u8]) -> Vec<u8> { [head.encode().as_bytes(), body].concat() }
@@ -233,6 +235,10 @@ fn keys(l: &Lang, dir: &Path) -> Result<(Vec<u8>, Vec<u8>, Vec<u8>)> {
     Ok((b, s, lang::vk(&k)))
 }
 const ENTERED: &str = "409 ALREADY_ENTERED";
+/// On a page with `times`: the record of this card did not know about an entry.
+const AGAIN: &str = "this entry was used already, perhaps with a copy of your card on another device. Try again: the next one will be shown";
+/// The entry does not go back to the card: a site could say this on purpose, to see the same entry again and link the two visits.
+const LOST: &str = "the site cannot record entries right now. This entry is lost, because showing it again would let the site link two visits. Try again later";
 /// The guards are unreachable or the site's log is behind; the same answer can be tried again.
 pub const UNGUARDED: &str = "503 GUARDS_UNREACHABLE";
 enum Page { File(PathBuf, Option<Gate>), /** a short address like `/`; redirects to the real path, otherwise one could enter twice through two paths */ Moved(String) }
@@ -253,6 +259,7 @@ impl Site {
             if l.tally.is_some() { return Err(bad("tally cannot be used on pages: there are no relays to open the vote")); }
             if l.list && issuer.is_none() { return Err(e("the program asks for a list, but no issuer was given".into())); }
             if r.once != Once::No && l.marks == 0 { return Err(e("one-time use needs a mark line in the program".into())); }
+            if r.once == Once::No && l.turns > 0 { return Err(e("times needs an entry limit: once or daily".into())); }
             if let Some(n) = r.public.keys().find(|n| !l.publics.contains(n)) { return Err(e(format!("the program has no such public: {n}"))); }
             let public = l.publics.iter().map(|n| r.public.get(n).copied().ok_or_else(|| e(format!("no value given for {n}")))).collect::<Result<_>>()?;
             let (pk, small, vk) = keys(&l, store)?;
@@ -413,7 +420,40 @@ pub struct Card { pub sk: Fr, pub facts: Vec<(String, u64)>, pub list: Option<Li
     pub allow: Option<String>,
     /// Record of the sites that banned an earlier visit. A site cannot find the owner of that visit by changing its ban list over and over: after the first hit
     /// no `unbanned` proof is given to the same site until the user says `forgive`. If None no record is kept and this protection is absent.
-    pub hits: Option<PathBuf> }
+    pub hits: Option<PathBuf>,
+    /// Record of the entries used on pages with `times`. Without it no proof is given to such a page: showing the same entry twice would link the two visits.
+    pub turns: Option<PathBuf> }
+/// Entries used so far: (who and where, number, last day it matters or 0). `who and where` is a hash with the secret identity; the file does not show which sites were visited.
+struct Turns { file: PathBuf, _lock: std::fs::File, v: Vec<(String, u64, u64)> }
+impl Turns {
+    /// Holds a lock until dropped: two visits at the same time must not take the same number.
+    fn open(file: &Path) -> std::result::Result<Turns, String> {
+        use std::os::unix::fs::OpenOptionsExt;
+        let e = |e: Error| format!("{}: {e}", file.display());
+        let mut at = file.as_os_str().to_owned();
+        at.push(".lock");
+        let lock = std::fs::OpenOptions::new().create(true).append(true).mode(0o600).open(at).map_err(e)?;
+        lock.lock().map_err(e)?;
+        let t = match std::fs::read_to_string(file) { Ok(t) => t, Err(x) if x.kind() == ErrorKind::NotFound => String::new(), Err(x) => return Err(e(x)) };
+        let line = |l: &str| { let mut i = l.split(' '); Some((i.next()?.to_string(), i.next()?.parse().ok()?, i.next()?.parse().ok()?)) };
+        // a damaged record does not count as empty: entries would be shown twice
+        let v = t.lines().map(line).collect::<Option<Vec<_>>>().ok_or(format!("{}: the record of used entries is damaged", file.display()))?;
+        Ok(Turns { file: file.into(), _lock: lock, v })
+    }
+    /// The first unused number
+    fn next(&self, tag: &str, most: u64) -> std::result::Result<u64, String> {
+        (1..=most).find(|n| !self.v.iter().any(|x| x.0 == tag && x.1 == *n)).ok_or(format!("you have used all {most} entries; no proof was sent"))
+    }
+    fn save(mut self) -> std::result::Result<(), String> {
+        use std::os::unix::fs::OpenOptionsExt;
+        self.v.retain(|x| x.2 == 0 || x.2 + 2 >= today()); // a site's date may be off by a day
+        let mut tmp = self.file.as_os_str().to_owned();
+        tmp.push(".tmp");
+        let t: String = self.v.iter().map(|x| format!("{} {} {}\n", x.0, x.1, x.2)).collect();
+        let put = || { let mut f = std::fs::OpenOptions::new().create(true).write(true).truncate(true).mode(0o600).open(&tmp)?; f.write_all(t.as_bytes())?; f.sync_all()?; drop(f); std::fs::rename(&tmp, &self.file) };
+        put().map_err(|e| format!("{}: {e}; no proof was sent", self.file.display()))
+    }
+}
 const HIT: &str = "the site has banned one of your earlier visits; no proof was sent";
 impl Card {
     /// The list must carry the issuer's signature and not be older than the one at hand: whoever asks cannot single the user out with a small personal list.
@@ -435,13 +475,17 @@ impl Card {
         std::fs::write(f, v.iter().filter(|x| **x != s).map(|x| format!("{x}\n")).collect::<String>()).map_err(|e| format!("{}: {e}", f.display()))?;
         Ok(true)
     }
-    fn ready(&self, u: &Url, need: &Need, ask: Fr) -> std::result::Result<Circuit, String> {
+    fn turns(&self) -> std::result::Result<Turns, String> { Turns::open(self.turns.as_ref().ok_or("this page limits entries, and your card has no file to record them")?) }
+    fn tag(&self, u: &Url, once: Once) -> String { hex(&hash(&[b"zkp-web-v0|TURN", fr(self.sk).as_bytes(), fr(scope(&u.site, &u.path, once)).as_bytes()])) }
+    /// `turn`: number of the entry on a page with `times`; if None the next one is tried without recording it.
+    fn ready(&self, u: &Url, need: &Need, ask: Fr, turn: Option<u64>) -> std::result::Result<Circuit, String> {
         let l = Lang::parse(&need.program)?;
         if l.text != need.program { return Err("the site sent its program with comments".into()); } // the text shown and the text identified must be the same
         if need.public.len() != l.publics.len() || l.list != need.list.is_some() || !l.unbanned && !need.bans.is_empty() { return Err("the site's condition is damaged".into()); }
         if let Some(n) = &need.list {
             self.trusts(n)?;
         }
+        if l.turns > 0 && need.once == Once::No { return Err("the site's condition is damaged".into()); }
         if let Once::Day(d) = need.once { if d.abs_diff(today()) > 1 { return Err("the site's date is wrong".into()); } }
         let banned = bans(&u.site, &need.bans).ok_or("the site's ban list is damaged")?;
         if l.unbanned {
@@ -456,17 +500,19 @@ impl Card {
                 return Err(HIT.into());
             }
         }
-        self.fill_with(l, &need.public, banned, need.list.as_ref().map_or(&[], |l| &l.leaves), &[], &[], 0, scope(&u.site, &u.path, need.once), ask, None)
+        let turn = match turn { None if l.turns > 0 => self.turns()?.next(&self.tag(u, need.once), l.turns)?, t => t.unwrap_or(1) };
+        self.fill_with(l, turn, &need.public, banned, need.list.as_ref().map_or(&[], |l| &l.leaves), &[], &[], 0, scope(&u.site, &u.path, need.once), ask, None)
     }
     /// Fills in the program with the facts on the card and solves it; checking consent and list is up to the caller.
     #[allow(clippy::too_many_arguments)]
     pub fn fill(&self, l: Lang, public: &[Fr], leaves: &[Fr], held: &[lang::Note], to: &[Fr], until: u64, scope: Fr, ask: Fr, seal: Option<&crate::seal::Group>) -> std::result::Result<Circuit, String> {
-        self.fill_with(l, public, lang::Bans::new(&[]).unwrap(), leaves, held, to, until, scope, ask, seal)
+        self.fill_with(l, 1, public, lang::Bans::new(&[]).unwrap(), leaves, held, to, until, scope, ask, seal)
     }
     #[allow(clippy::too_many_arguments)]
-    fn fill_with(&self, l: Lang, public: &[Fr], bans: lang::Bans, leaves: &[Fr], held: &[lang::Note], to: &[Fr], until: u64, scope: Fr, ask: Fr, seal: Option<&crate::seal::Group>) -> std::result::Result<Circuit, String> {
+    fn fill_with(&self, l: Lang, turn: u64, public: &[Fr], bans: lang::Bans, leaves: &[Fr], held: &[lang::Note], to: &[Fr], until: u64, scope: Fr, ask: Fr, seal: Option<&crate::seal::Group>) -> std::result::Result<Circuit, String> {
         let mut c = Circuit::empty(l);
         c.x.secret.insert("me".into(), self.sk);
+        if c.l.turns > 0 { c.x.secret.insert(lang::TURN.into(), turn.into()); }
         for n in &c.l.secrets { c.x.secret.insert(n.clone(), self.facts.iter().find(|f| f.0 == *n).ok_or(format!("your card lacks this fact: {n}"))?.1.into()); }
         // the card may also hold values for other programs
         let typed = c.l.spread(&self.typed.iter().filter(|(k, _)| k.split_once('#').is_none_or(|(b, _)| c.l.arrays.contains_key(b))).map(|(k, v)| (k.clone(), *v)).collect())?;
@@ -486,17 +532,41 @@ impl Card {
         c.solve(leaves)
     }
     /// Values that will go to the site in the clear if agreed. Sends nothing.
-    pub fn preview(&self, u: &Url, need: &Need) -> std::result::Result<Vec<(String, Fr)>, String> { let c = self.ready(u, need, 0u64.into())?; Ok(c.l.outputs.iter().cloned().zip(c.x.outs).collect()) }
+    pub fn preview(&self, u: &Url, need: &Need) -> std::result::Result<Vec<(String, Fr)>, String> { let c = self.ready(u, need, 0u64.into(), None)?; Ok(c.l.outputs.iter().cloned().zip(c.x.outs).collect()) }
 }
 impl Wallet for Card {
     fn prove(&self, u: &Url, need: &Need, ask: Fr, keys: Fetch) -> std::result::Result<Shown, String> {
         let id = need.id();
         if self.allow.as_ref() != Some(&id) { return Err(format!("you have not consented to this condition. Requested:\n{}\nconsent code: {id}", describe(need))); }
-        let c = self.ready(u, need, ask)?;
-        let k = lang::keys(&keys().map_err(|e| e.to_string())?).ok_or("the site's proving key is damaged")?;
-        let (marks, outs) = (c.x.marks.clone(), c.x.outs.clone());
-        Ok(Shown { marks, outs, proof: lang::prove(&k, c)? })
+        let most = Lang::parse(&need.program)?.turns;
+        // the number is recorded before anything is sent: if the program stops halfway an entry is lost, but none is shown twice
+        let turn = if most > 0 {
+            self.ready(u, need, ask, None)?; // nothing is recorded if the condition does not hold
+            let (mut t, tag) = (self.turns()?, self.tag(u, need.once));
+            let n = t.next(&tag, most)?;
+            t.v.push((tag, n, if let Once::Day(d) = need.once { d } else { 0 }));
+            t.save()?;
+            Some(n)
+        } else { None };
+        let mut go = || {
+            let c = self.ready(u, need, ask, turn)?;
+            let k = lang::keys(&keys().map_err(|e| e.to_string())?).ok_or("the site's proving key is damaged")?;
+            let (marks, outs) = (c.x.marks.clone(), c.x.outs.clone());
+            Ok(Shown { marks, outs, proof: lang::prove(&k, c)? })
+        };
+        go().inspect_err(|_| if let Some(n) = turn { self.give_back(u, need, n); })
     }
+}
+impl Card {
+    /// Only for a number that was not shown to the site. If it cannot be written, one entry is lost.
+    fn give_back(&self, u: &Url, need: &Need, n: u64) {
+        let tag = self.tag(u, need.once);
+        if let Ok(mut t) = self.turns() { t.v.retain(|x| x.0 != tag || x.1 != n); let _ = t.save(); }
+    }
+}
+/// The entry limit in words; `turns`: the program's `times`
+pub fn limit(once: Once, turns: u64) -> String {
+    match (once, turns) { (Once::No, _) => "unlimited".into(), (Once::Ever, 0) => "once".into(), (Once::Ever, n) => format!("{n} times"), (Once::Day(_), 0) => "once a day".into(), (Once::Day(_), n) => format!("{n} times a day") }
 }
 /// What the consent screen says about the ban list: its size is shown, because a site could narrow the user down by ruling out earlier visits with a personal list.
 pub fn ban_note(n: &Need) -> String { format!("it learns that none of the {} earlier visits banned by the site is yours; if you are banned no proof is sent", n.bans.len()) }
@@ -508,6 +578,6 @@ pub fn describe(n: &Need) -> String {
     if let Some(l) = &n.list { o.push(format!("  ({} people in the list)", l.alive())); }
     if l.unbanned { o.push(format!("  {}", ban_note(n))); }
     o.extend(l.told().iter().map(|t| format!("  sent to the site in the clear: {t}")));
-    o.push(format!("  entry: {}", match n.once { Once::No => "unlimited", Once::Ever => "once", Once::Day(_) => "once a day" }));
+    o.push(format!("  entry: {}", limit(n.once, l.turns)));
     o.join("\n")
 }

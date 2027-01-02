@@ -5,7 +5,7 @@ use zkproto::{lang::{self, AGE}, letter::Request, list::List, setup::Setup, web:
 
 const POLL: &str = "secret born\ninput choice\npublic last\nlist members\nmember card(id(me), born)\nassert choice >= 1 and choice <= last\noutput choice\nmark me";
 fn list(v: u64) -> List { List::sign(&[77; 32], v, [(5, 1990), (6, 1991)].iter().map(|(k, b)| lang::card(lang::id(Fr::from(*k as u64)), &[*b])).collect()) }
-fn card(sk: u64, born: u64, say: u64, q: &Request) -> Card { Card { sk: sk.into(), facts: vec![("born".into(), born)], list: Some(list(1)), typed: HashMap::from([("choice".into(), say)]), allow: Some(q.id()), hits: None } }
+fn card(sk: u64, born: u64, say: u64, q: &Request) -> Card { Card { sk: sk.into(), facts: vec![("born".into(), born)], list: Some(list(1)), typed: HashMap::from([("choice".into(), say)]), allow: Some(q.id()), hits: None, turns: None } }
 fn why<T>(r: Result<T, String>) -> String { r.err().expect("should have been refused") }
 
 #[test]
@@ -124,7 +124,7 @@ fn a_reply_becomes_a_proof_for_everyone() {
     let l = lang::Lang::parse(ROOT).unwrap();
     let made = |name: &str| { let mut s = Setup::new(&l).unwrap(); s.add(name).unwrap(); s.next().unwrap(); s.add(name).unwrap(); s };
     let (s, other) = (made("alice"), made("adam"));
-    let who = |sk: u64, q: &Request| Card { sk: sk.into(), facts: vec![("a".into(), 7)], list: None, typed: HashMap::new(), allow: Some(q.id()), hits: None };
+    let who = |sk: u64, q: &Request| Card { sk: sk.into(), facts: vec![("a".into(), 7)], list: None, typed: HashMap::new(), allow: Some(q.id()), hits: None, turns: None };
     let (q, key) = Request::new("Landlord Ltd", ROOT, vec![49.into()], None, Some(&s)).unwrap();
     let reply = q.reply(&who(5, &q)).unwrap();
     let doc = q.publish(&key, &reply).unwrap();

@@ -21,7 +21,7 @@ fn guarded(d: &Path, n: usize, f: usize, up: &[usize], openers: &[String]) -> Ne
 }
 fn start(net: &Network, d: &Path, i: usize, l: TcpListener) { let (net, log) = (net.clone(), d.join(format!("log{i}"))); std::thread::spawn(move || relay(net, key(i), &log, l).unwrap()); }
 fn members(v: u64, n: u64) -> List { List::sign(&[77; 32], v, (1..=n).map(|k| lang::card(lang::id(k.into()), &[1990])).collect()) }
-fn person(sk: u64, say: u64, j: &Job) -> Card { Card { sk: sk.into(), facts: vec![("born".into(), 1990)], list: Some(members(1, 5)), typed: HashMap::from([("choice".into(), say)]), allow: Some(j.id.clone()), hits: None } }
+fn person(sk: u64, say: u64, j: &Job) -> Card { Card { sk: sk.into(), facts: vec![("born".into(), 1990)], list: Some(members(1, 5)), typed: HashMap::from([("choice".into(), say)]), allow: Some(j.id.clone()), hits: None, turns: None } }
 fn open(net: &Network, d: &Path, name: &str) -> (Job, Vec<u8>) {
     Job::open(net, &d.join(name), POLL, name, 2, &HashMap::from([("last".into(), 3.into())]), Some(members(1, 5)), None, None, None).unwrap();
     (Job::load(net, &d.join(name)).unwrap(), std::fs::read(d.join(name).join("key.pk")).unwrap())
@@ -148,7 +148,7 @@ fn a_key_made_together_works_and_cannot_be_tampered_with() {
     assert_eq!((s.both(), s.one.iter().map(|x| x.receipt()).collect::<Vec<_>>()), (vec!["alice".to_string(), "can".into()], first));
     let j = open("job").unwrap();
     assert_eq!(Job::load(&net, &d.0.join("job")).unwrap().id, j.id);
-    let c = Card { sk: 5.into(), facts: vec![("a".into(), 7)], list: None, typed: HashMap::new(), allow: Some(j.id.clone()), hits: None };
+    let c = Card { sk: 5.into(), facts: vec![("a".into(), 7)], list: None, typed: HashMap::new(), allow: Some(j.id.clone()), hits: None, turns: None };
     let doc = j.join(&net, &c, &std::fs::read(d.0.join("job/key.pk")).unwrap(), true).unwrap();
     assert_eq!(j.tally(&net, &[doc]).unwrap().into_iter().next().unwrap(), ("y=8".to_string(), 1));
     assert_eq!(j.audit(&d.0.join("job")).unwrap().two.len(), 2);
@@ -533,7 +533,7 @@ fn two_jobs_from_one_setup_are_counted_apart() {
     let jobs = ["a", "b"].map(|n| Job::open(&net, &d.0.join(n), SMALL, n, 1, &HashMap::from([("b".into(), 49.into())]), None, Some(&k), None, None).unwrap());
     assert!(jobs[0].vk == jobs[1].vk && jobs[0].id != jobs[1].id);
     let pk = std::fs::read(d.0.join("a/key.pk")).unwrap();
-    for (j, people) in jobs.iter().zip([1..3u64, 1..4]) { for sk in people { j.join(&net, &Card { sk: sk.into(), facts: vec![("a".into(), 7)], list: None, typed: HashMap::new(), allow: Some(j.id.clone()), hits: None }, &pk, true).unwrap(); } }
+    for (j, people) in jobs.iter().zip([1..3u64, 1..4]) { for sk in people { j.join(&net, &Card { sk: sk.into(), facts: vec![("a".into(), 7)], list: None, typed: HashMap::new(), allow: Some(j.id.clone()), hits: None, turns: None }, &pk, true).unwrap(); } }
     let n = later(&net, &d.0, &ALL, 2, &|_| ());
     for (j, k) in jobs.iter().zip([2, 3]) { let c = count(&n, j).unwrap(); assert_eq!((c.half, j.tally(&n, &c.docs).unwrap()["y=8"]), (0, k)); }
 }
@@ -560,7 +560,7 @@ fn outsiders_cannot_fill_the_ballot_box() {
     assert!(open(&net, "none", None, 49).err().unwrap().contains("--opener") && open(&net, "none", Some(22), 49).is_err());
     let (mut a, b) = (open(&net, "a", Some(20), 49).unwrap(), open(&net, "b", Some(21), 49).unwrap());
     assert!(a.vk == b.vk);
-    let vote = |j: &Job, sk: u64, x: u64| j.join(&net, &Card { sk: sk.into(), facts: vec![("a".into(), x)], list: None, typed: HashMap::new(), allow: Some(j.id.clone()), hits: None }, &pk, true);
+    let vote = |j: &Job, sk: u64, x: u64| j.join(&net, &Card { sk: sk.into(), facts: vec![("a".into(), x)], list: None, typed: HashMap::new(), allow: Some(j.id.clone()), hits: None, turns: None }, &pk, true);
     let doc = vote(&a, 1, 7).unwrap();
     // without a permit, with another job's permit, someone else's signature, another network's permit, or a permit with a changed limit
     let p = a.permit.clone().unwrap();
@@ -614,7 +614,7 @@ fn a_full_job_does_not_stop_others() {
     let loose = POLL.replace("mark me", "mark me + choice");
     assert!(Job::open(&net, &d.0.join("g"), &loose, "g", 2, &HashMap::from([("last".into(), 3.into())]), Some(members(1, 5)), None, Some(&key(20)), None).err().unwrap().contains("--votes"));
     let (two, more) = (open("two", Some(2)).unwrap(), open("many", Some(100)).unwrap());
-    let vote = |n: &Network, j: &Job, sk: u64| j.join(n, &Card { sk: sk.into(), facts: vec![("a".into(), 7)], list: None, typed: HashMap::new(), allow: Some(j.id.clone()), hits: None }, &pk, true);
+    let vote = |n: &Network, j: &Job, sk: u64| j.join(n, &Card { sk: sk.into(), facts: vec![("a".into(), 7)], list: None, typed: HashMap::new(), allow: Some(j.id.clone()), hits: None, turns: None }, &pk, true);
     vote(&net, &two, 1).unwrap();
     vote(&net, &two, 2).unwrap();
     let full = |n: &Network| { let e = vote(n, &two, 3).unwrap_err(); assert!(e.contains("answer limit") && !e.contains("--direct"), "{e}"); };

@@ -51,9 +51,10 @@ stores the options, so that later commands need only `--card me.card`.
 |---|---|
 | `/a.html age 2008` | members born in 2008 or earlier |
 | `/a.html member` | every member |
+| `/a.html member 3 times daily` | every member, three times a day; the site cannot link the visits to each other |
 | `/a.html prove rule.zk limit=5` | anyone who meets the condition in `rule.zk` |
 
-Any line may end with `once` or `daily` (once per UTC day).
+Any line may end with `once` or `daily` (once per UTC day); in your own program write `mark me times 3` for more entries.
 
 ## Writing your own condition: the `.zk` language
 No knowledge of circuits is needed. This is the poll of the example site, one secret vote per member ([poll.zk](examples/site/poll.zk)):
@@ -75,6 +76,7 @@ No knowledge of circuits is needed. This is the poll of the example site, one se
 | `def f(a, b) = a * b + 1` | a function, expanded where it is used |
 | `pick(p, i)`, `pick(q, i, j)` | the array element at a **secret** index, counted from 1 |
 | `sum(p)` | the sum of an array |
+| `mark me times 3` | up to 3 entries that cannot be linked to each other; pages only, with `once` or `daily` |
 | `tally x 3` | seals a choice from 1 to 3; relay network only, and only the totals are opened |
 | `give a, b` / `take x, y` | writes values into a hidden note / spends a note from an earlier job once |
 | `send a, b` | like `give`, but to someone else's one-time address |

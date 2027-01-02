@@ -283,6 +283,7 @@ fn carry(net: &Network, d: &Path, a: &Job, to: &Path) -> R<()> {
 pub struct Job { pub l: Lang, pub vk: Vec<u8>, pub until: u64, pub name: String, pub public: Vec<Fr>, pub list: Option<List>, pub id: String, root: Fr, /** those who built the key together, from the checked transcript; otherwise the opener built it alone */ pub makers: Option<Vec<String>>, /** the opener's permit, if the network requires it */ pub permit: Option<Permit>, /** for `take`: the closed job the notes came from, and the leaves in its relay-signed results */ pub from: Option<(Box<Job>, Vec<Fr>)>, /** results are also given while the job runs, day by day */ pub live: bool, /** last week of the notes spent in a `take` job */ exp: Option<u64>, /** keys (hashes) of the earlier jobs in the chain, sorted */ keys: Vec<String>, quorum: usize }
 impl Job {
     fn new(net: &Network, l: Lang, vk: Vec<u8>, until: u64, name: String, public: Vec<Fr>, list: Option<List>, from: Option<(Box<Job>, Vec<Fr>)>, live: bool) -> R<Job> {
+        if l.turns > 0 { return Err("times is used only on pages: in a job everyone is counted once".into()); }
         if l.unbanned { return Err("unbanned is used only on pages: a job has no ban list".into()); }
         // a sealed count needs a box whose set freezes at closing
         if live && l.tally.is_some() { return Err(LIVE_TALLY.into()); }

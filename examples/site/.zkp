@@ -1,6 +1,7 @@
 /members.html member
 /adults.html age 2008
 /coupon.html member once
+/article.html member 3 times daily
 /poll.html prove poll.zk once
 /comments.html prove comments.zk daily
 /sudoku.html prove sudoku.zk p=1,0,0,4,0,4,1,0,0,1,4,0,4,0,0,1

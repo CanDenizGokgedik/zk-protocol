@@ -96,7 +96,12 @@ impl Gateway {
             li += &format!("<li><b>Sent in the clear:</b> <code>{}</code>{}</li>", esc(t), seen.get(i).map_or(String::new(), |v| format!(", that is <b>{}</b>", v.1)));
         }
         let ask: String = l.grouped(l.inputs.iter().map(|x| &x.0)).into_iter().map(|(k, a)| if let Some((q, n)) = a { format!("<p><label for='i_{k}'>The site asks: {} ({n} numbers; separate with commas, spaces or lines)</label><br><textarea id='i_{k}' name='i_{k}' rows=9 cols=24 inputmode=numeric required autocomplete=off></textarea></p>", esc(q)) } else { let q = &l.inputs.iter().find(|x| x.0 == k).unwrap().1; format!("<p><label for='i_{k}'>The site asks: {}</label><br><input id='i_{k}' name='i_{k}' inputmode=numeric pattern='[0-9]+' required autocomplete=off></p>", esc(q)) }).collect();
-        let again = match n.once { Once::No => "Your visits cannot be linked to each other.", Once::Ever => "You can enter this page only once. If the connection breaks, the entry is lost.", Once::Day(_) => "You can enter this page once a day. If the connection breaks, that day's entry is lost." };
+        let again = match n.once {
+            Once::No => "Your visits cannot be linked to each other.".to_string(),
+            o if l.turns > 0 => format!("You can enter this page {}. The site cannot link these entries to each other. If the connection breaks, one entry is lost.", limit(o, l.turns)),
+            Once::Ever => "You can enter this page only once. If the connection breaks, the entry is lost.".into(),
+            Once::Day(_) => "You can enter this page once a day. If the connection breaks, that day's entry is lost.".into(),
+        };
         // A small crowd does not hide the person; saying "your name is not included" without saying this would mislead.
         let few = if n.list.as_ref().is_some_and(|l| l.alive() < 50) { "<p><b>Warning:</b> the list is very short. The site may guess who you are.</p>" } else { "" };
         note("200 OK", "This page asks for a proof", &format!("<p><code>{}</code></p><p>The site will learn:</p><ul>{li}</ul>{few}<p>The proof does not contain your name or number; the site does see your computer's network address. {again}</p><form method=post><input type=hidden name=consent value={}><input type=hidden name=need value={}>{ask}<button>Show the proof and open the page</button></form>",

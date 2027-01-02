@@ -1,5 +1,6 @@
 //! The `.zk` language: correct programs, a cheating client, the leak check, malformed text and compatibility with `RUN`.
 use ark_bn254::Fr;
+use ark_ff::Field;
 use ark_relations::r1cs::ConstraintSystem;
 use zkproto::{lang::*, run, zk};
 
@@ -390,4 +391,29 @@ fn a_maze_can_be_solved_without_showing_the_way() {
         good += valid(&w) as u32;
     } }
     assert!(good >= way.len() as u32);
+}
+
+/// `times 3`: three different marks per person and scope, never a fourth; the number itself is secret.
+#[test]
+fn times_gives_a_fixed_number_of_marks() {
+    let t = "mark me times 3";
+    let at = |n: Fr, scope: u64| { let mut c = with(t, &[("me", 9)], &[]); c.x.scope = scope.into(); c.x.secret.insert(TURN.into(), n); c };
+    let marks: Vec<Fr> = (1..=3u64).map(|n| { let c = at(n.into(), 77).solve(&[]).unwrap(); assert!(holds(&c, &c.public())); c.x.marks[0] }).collect();
+    assert!(marks[0] != marks[1] && marks[1] != marks[2] && marks[0] != marks[2]);
+    assert!(!marks.contains(&at(1u64.into(), 78).solve(&[]).unwrap().x.marks[0]));
+    for n in [Fr::from(0u64), 4u64.into(), (1u64 << 40).into(), -Fr::from(1u64), Fr::from(2u64).inverse().unwrap()] {
+        assert!(at(n, 77).solve(&[]).is_err());
+        // a client that computes the mark of a fourth entry by itself cannot prove it
+        let mut c = at(n, 77);
+        c.x.marks = vec![mark(zkproto::zk::h(1102, &[9u64.into(), n]), 77.into(), 0)];
+        assert!(!holds(&c, &c.public()));
+    }
+    let mut c = at(1u64.into(), 77); // the mark of one number does not fit another
+    c.x.marks = vec![marks[1]];
+    assert!(!holds(&c, &c.public()));
+    c.x.marks = vec![marks[0]];
+    assert!(holds(&c, &c.public()));
+    assert!(lang("mark me").bannable() && !lang(t).bannable());
+    assert_eq!((lang(t).turns, lang("let times = 2\nmark times").turns), (3, 0));
+    for s in ["mark me times", "mark me times 1", "mark me times 1001", "mark me times x", "mark me times 3 4", "mark me times 2\nmark me times 3", "for i in 1..2: mark me times 3", "assert 1 == 1 times 3", "mark 1 == 1 times 3"] { assert!(Lang::parse(s).is_err(), "{s}"); }
 }

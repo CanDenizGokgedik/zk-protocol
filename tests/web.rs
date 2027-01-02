@@ -10,18 +10,19 @@ const POLL: &str = "secret born\ninput choice \"Which <book>?\"\nlist members\nm
 fn card(sk: u64, born: u64) -> Fr { lang::card(lang::id(sk.into()), &[born]) }
 fn list() -> Vec<Fr> { vec![card(5, 1990), card(6, 2015)] }
 fn signed(v: u64, l: Vec<Fr>) -> List { List::sign(&KURUM, v, l) }
-fn person(sk: u64, born: u64) -> Card { Card { sk: sk.into(), facts: vec![("born".into(), born)], list: Some(signed(1, list())), typed: HashMap::new(), allow: None, hits: None } }
+fn person(sk: u64, born: u64) -> Card { Card { sk: sk.into(), facts: vec![("born".into(), born)], list: Some(signed(1, list())), typed: HashMap::new(), allow: None, hits: None, turns: None } }
 /// A user who agrees to membership conditions and to "born in `limit` or earlier".
 struct User { card: Card, limit: u64 }
 impl Wallet for User {
     fn prove(&self, u: &Url, n: &Need, a: Fr, k: Fetch) -> Proof {
-        let ok = n.program == MEMBER || n.program == POLL || n.program == AGE && n.public == [Fr::from(self.limit)];
+        let ok = n.program.starts_with(MEMBER) || n.program == POLL || n.program == AGE && n.public == [Fr::from(self.limit)];
         Card { allow: ok.then(|| n.id()), ..self.card.clone() }.prove(u, n, a, k)
     }
 }
 fn wallet(sk: u64, born: u64, limit: u64) -> User { User { card: person(sk, born), limit } }
 fn rule(limit: u64) -> Rule { Rule { program: AGE.into(), public: HashMap::from([("limit".into(), limit.into())]), once: Once::No } }
 fn member(once: Once) -> Rule { Rule { program: MEMBER.into(), public: HashMap::new(), once } }
+fn times(once: Once) -> Rule { Rule { program: format!("{MEMBER} times 3"), public: HashMap::new(), once } }
 fn store() -> PathBuf { std::env::temp_dir().join(format!("zkp-web-keys-{}", std::process::id())) }
 struct Host { url: String, dir: PathBuf, key: u8 }
 impl Drop for Host { fn drop(&mut self) { let _ = std::fs::remove_dir_all(&self.dir); } }
@@ -30,7 +31,7 @@ impl Host {
     fn issuer(&self) -> PathBuf { self.dir.join(".list") }
     /// Opens the same folder and logs with a new server.
     fn start(&mut self, limit: u64) {
-        let rules = HashMap::from([("/secret.txt".into(), rule(limit)), ("/member.txt".into(), member(Once::No)), ("/once.txt".into(), member(Once::Ever)), ("/day.txt".into(), Rule { once: Once::Day(0), ..rule(limit) }), ("/sub/index.html".into(), member(Once::Ever)),
+        let rules = HashMap::from([("/secret.txt".into(), rule(limit)), ("/member.txt".into(), member(Once::No)), ("/once.txt".into(), member(Once::Ever)), ("/day.txt".into(), Rule { once: Once::Day(0), ..rule(limit) }), ("/sub/index.html".into(), member(Once::Ever)), ("/three.txt".into(), times(Once::Day(0))), ("/trio.txt".into(), times(Once::Ever)),
             ("/vote.txt".into(), Rule { program: POLL.into(), public: HashMap::new(), once: Once::Ever }),
             ("/array.txt".into(), Rule { program: GRID.into(), public: (1..=40).map(|i| (format!("w_{i}"), Fr::from(500 + i as u64))).collect(), once: Once::No })]);
         let s = Arc::new(Site::new([self.key; 32], &self.dir, rules, Some(&self.issuer()), &store(), Some(&self.dir.join(".used"))).unwrap());
@@ -46,7 +47,7 @@ fn host(name: &str, key: u8, limit: u64) -> Host {
     let mut h = Host { url: String::new(), dir, key };
     std::fs::create_dir_all(h.dir.join("sub")).unwrap();
     write_list(&h.issuer(), &signed(1, list()));
-    for (f, t) in [("open.txt", "everyone"), ("secret.txt", "SECRET-TEXT"), ("member.txt", "membersonly"), ("once.txt", "once"), ("day.txt", "daily"), ("vote.txt", "vote taken"), ("array.txt", "array ok"), ("sub/a.txt", "sub"), ("sub/index.html", "<a href=\"zkp://x\">"), (".zkp-key", "KEY")] { std::fs::write(h.dir.join(f), t).unwrap(); }
+    for (f, t) in [("open.txt", "everyone"), ("secret.txt", "SECRET-TEXT"), ("member.txt", "membersonly"), ("once.txt", "once"), ("day.txt", "daily"), ("vote.txt", "vote taken"), ("array.txt", "array ok"), ("three.txt", "article"), ("trio.txt", "trio"), ("sub/a.txt", "sub"), ("sub/index.html", "<a href=\"zkp://x\">"), (".zkp-key", "KEY")] { std::fs::write(h.dir.join(f), t).unwrap(); }
     std::os::unix::fs::symlink("/etc/hosts", h.dir.join("outside")).unwrap();
     h.start(limit);
     h
@@ -382,6 +383,42 @@ fn garbage_does_not_stop_the_site() {
     assert_eq!(get(&h.at("/open.txt"), &NoWallet).unwrap(), b"everyone");
 }
 
+/// `times 3`: three entries a day that the site cannot link to each other; the card keeps count, and the program stops a card that does not.
+#[test]
+fn a_page_opens_a_few_times_without_linking_the_visits() {
+    let h = host("times", 10, 2008);
+    let (u, file) = (h.at("/three.txt"), h.dir.join(".turns"));
+    let with = |f: &Path| { let mut w = wallet(5, 1990, 2008); w.card.turns = Some(f.into()); w };
+    let marks = || zkproto::chain::lines(&h.dir.join(".used")).unwrap().iter().map(|l| l.split(' ').next().unwrap().to_string()).collect::<std::collections::HashSet<_>>();
+    assert!(why(get(&u, &wallet(5, 1990, 2008))).contains("no file to record"));
+    // someone who does not meet the condition uses up nothing
+    let mut no = with(&file);
+    no.card.facts = vec![("born".into(), 1991)];
+    assert!(why(get(&u, &no)).contains("not on the issuer's list"));
+    assert!(!file.exists());
+    // at the same time: every visit takes another number
+    std::thread::scope(|s| { let v: Vec<_> = (0..3).map(|_| s.spawn(|| get(&u, &with(&file)).unwrap())).collect(); for x in v { assert_eq!(x.join().unwrap(), b"article"); } });
+    assert_eq!(marks().len(), 3);
+    assert!(why(get(&u, &with(&file))).contains("all 3 entries"));
+    assert_eq!(get(&h.at("/trio.txt"), &with(&file)).unwrap(), b"trio"); // another page is counted separately
+    let t = std::fs::read_to_string(&file).unwrap();
+    assert!(t.lines().count() == 4 && !t.contains(&h.url[6..70]) && !t.contains("three"));
+    // a copy of the card that did not see those visits gets no fourth entry
+    let copy = h.dir.join(".copy");
+    for _ in 0..3 { assert!(why(get(&u, &with(&copy))).contains("another device")); }
+    assert!(why(get(&u, &with(&copy))).contains("all 3 entries"));
+    assert_eq!(marks().len(), 4);
+    // a damaged record is not an empty one
+    std::fs::write(&copy, "x 1").unwrap();
+    assert!(why(get(&h.at("/trio.txt"), &with(&copy))).contains("damaged"));
+    // old days leave the record
+    std::fs::write(&copy, format!("{0} 1 {1}\n{0} 2 {2}\n{0} 1 0\n", "ab", today() - 3, today())).unwrap();
+    assert!(why(get(&h.at("/trio.txt"), &with(&copy))).contains("another device"));
+    assert_eq!(std::fs::read_to_string(&copy).unwrap().lines().filter(|l| l.starts_with("ab ")).count(), 2);
+    // without an entry limit the site could not count
+    let free = HashMap::from([("/three.txt".to_string(), times(Once::No))]);
+    assert!(Site::new([10; 32], &h.dir, free, Some(&h.issuer()), &store(), None).is_err_and(|e| e.to_string().contains("entry limit")));
+}
 /// Connections that stay silent, or ask for a page and never read it, fill the site. Real visitors still get in, also with a proof.
 #[test]
 fn silent_connections_do_not_shut_visitors_out() {
@@ -514,7 +551,7 @@ fn a_guarded_site_never_forgets_an_entry() {
     let dir = h.dir.join("site");
     std::fs::create_dir(&dir).unwrap();
     std::fs::write(dir.join(".zkp-key"), zkproto::wire::hex(&[9; 32])).unwrap();
-    for (f, t) in [("once.txt", "once"), ("vote.txt", "vote taken"), ("open.txt", "everyone"), ("vote.zk", POLL), (".zkp", "/once.txt member once\n/vote.txt prove vote.zk once\n")] { std::fs::write(dir.join(f), t).unwrap(); }
+    for (f, t) in [("once.txt", "once"), ("vote.txt", "vote taken"), ("open.txt", "everyone"), ("three.txt", "article"), ("vote.zk", POLL), (".zkp", "/three.txt member 3 times\n/once.txt member once\n/vote.txt prove vote.zk once\n")] { std::fs::write(dir.join(f), t).unwrap(); }
     let t = Network::text(1, today(), &[vec![line(&guard::key(&[9; 32]), &free())], guards].concat(), &[]).unwrap();
     let (ag, net, at) = (h.dir.join("net"), Network::parse(&t).unwrap(), free());
     std::fs::write(&ag, &t).unwrap();
@@ -540,13 +577,20 @@ fn a_guarded_site_never_forgets_an_entry() {
     v[0].card.typed = HashMap::from([("choice".into(), 2)]);
     v[1].card.typed = HashMap::from([("choice".into(), 1)]);
     assert_eq!(why(get(&url("/vote.txt"), &v[0])), UNGUARDED);
+    let (mut c, file) = (wallet(6, 2015, 2008), h.dir.join("turns"));
+    c.card.turns = Some(file.clone());
+    assert!(why(get(&url("/three.txt"), &c)).contains("This entry is lost"));
+    assert!(std::fs::read_to_string(&file).unwrap().contains(" 1 0\n")); // it is never shown again, otherwise a site could link two visits
     assert_eq!(get(&url("/open.txt"), &a).unwrap(), b"everyone");
     g[1] = Some(guard(1));
     assert_eq!(why(get(&url("/vote.txt"), &v[1])), "409 ALREADY_ENTERED"); // the answer cannot be changed
     let t = std::time::Instant::now();
     loop { match get(&url("/vote.txt"), &v[0]) { Ok(p) => { assert_eq!(p, b"vote taken"); break; } Err(e) => { assert_eq!(e.to_string(), UNGUARDED); assert!(t.elapsed().as_secs() < 60); } } }
     assert_eq!(why(get(&url("/vote.txt"), &v[0])), "409 ALREADY_ENTERED");
-    let lines = zkproto::chain::lines(&used).unwrap();
+    for _ in 0..2 { assert_eq!(get(&url("/three.txt"), &c).unwrap(), b"article"); }
+    assert!(why(get(&url("/three.txt"), &c)).contains("all 3 entries"));
+    let (three, lines): (Vec<_>, Vec<_>) = zkproto::chain::lines(&used).unwrap().into_iter().partition(|l| l.contains("/three.txt"));
+    assert!(three.len() == 2 || three.len() == 3);
     assert!(lines.len() == 3 && lines.iter().all(|l| (l.len() + 1) % guard::PAD == 0)); // a retry does not write a second line; the sizes are equal
     let out = std::process::Command::new(env!("CARGO_BIN_EXE_zkp")).current_dir(&h.dir).args(["answers", "site"]).output().unwrap();
     assert!(String::from_utf8(out.stdout).unwrap().lines().any(|l| l.ends_with("/vote.txt choice=2")));

@@ -21,7 +21,7 @@ pub struct Request { /** who is asking, and for what */ pub name: String, pub l:
 type R<T> = Result<T, String>;
 fn fits(l: &Lang) -> R<()> {
     if !l.gives.is_empty() || !l.takes.is_empty() || l.tally.is_some() { return Err("give, send, take and tally cannot be used in letters: they need relays".into()); }
-    if l.unbanned { return Err("unbanned is only for pages".into()); }
+    if l.unbanned || l.turns > 0 { return Err("unbanned and times are only for pages".into()); }
     Ok(())
 }
 impl Request {

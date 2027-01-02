@@ -208,7 +208,7 @@ fn a_voting_relay_with_an_old_ballot_box_falls_silent() {
     for i in 0..4 { assert_eq!(say(i, &hello), "405 ONLY_RUN"); }
     Job::open(&net, &d.0.join("job"), POLL, "job", 2, &std::collections::HashMap::from([("b".into(), 49.into())]), None, None, None, None).unwrap();
     let (j, pk) = (Job::load(&net, &d.0.join("job")).unwrap(), std::fs::read(d.0.join("job/key.pk")).unwrap());
-    let person = |sk: u64| Card { sk: sk.into(), facts: vec![("a".into(), 7)], list: None, typed: Default::default(), allow: Some(j.id.clone()), hits: None };
+    let person = |sk: u64| Card { sk: sk.into(), facts: vec![("a".into(), 7)], list: None, typed: Default::default(), allow: Some(j.id.clone()), hits: None, turns: None };
     j.join(&net, &person(1), &pk, true).unwrap();
     let count = || chain::read(&d.0.join("log0")).unwrap().chain.n + chain::read(&d.0.join("log0.votes")).unwrap().chain.n;
     let settled = |more: u64| { let t = Instant::now(); while count() < more { assert!(t.elapsed().as_secs() < 20); std::thread::sleep(Duration::from_millis(50)); } };

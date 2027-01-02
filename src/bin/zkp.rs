@@ -100,7 +100,8 @@ Rules live in FOLDER/.zkp, one per line:
   /page.html age 2008                   members born in 2008 or earlier
   /page.html member once                each member once
   /page.html prove rule.zk limit=5      a program you wrote yourself (language: README.md)
-  Any of them may end with once or daily (once a day).
+  Any of them may end with once or daily (once a day). age and member may end with `3 times` or `3 times daily`;
+  a program of your own says `mark me times 3` instead and ends with once or daily.
 A research prototype; it has not had a security audit.";
 
 type R<T> = Result<T, String>;
@@ -143,6 +144,13 @@ fn signer(f: &str) -> R<SigningKey> { Ok(SigningKey::from_bytes(&unhex(text(Path
 fn list_at(p: &str) -> PathBuf { let p = PathBuf::from(p); if p.is_dir() { p.join("list.txt") } else { p } }
 fn list(p: &Path) -> R<List> { list_file(p).map_err(|e| format!("{}: {e}", p.display())) }
 fn rule(dir: &Path, w: &[&str]) -> R<Rule> {
+    if let Some((w, n, day)) = match w { [w @ .., n, "times"] => Some((w, n, None)), [w @ .., n, "times", "daily"] => Some((w, n, Some("daily"))), _ => None } {
+        if w.first() == Some(&"prove") { return Err("write `mark me times N` in the program, and once or daily here".into()); }
+        let mut r = rule(dir, &[w, &[day.unwrap_or("once")]].concat())?;
+        r.program += &format!(" times {n}"); // the built-in programs end with `mark me`
+        Lang::parse(&r.program)?;
+        return Ok(r);
+    }
     let (w, once) = match w { [w @ .., "once"] => (w, Once::Ever), [w @ .., "daily"] => (w, Once::Day(0)), w => (w, Once::No) };
     let (program, public) = match w {
         ["member"] => (MEMBER.to_string(), HashMap::new()),
@@ -162,7 +170,7 @@ fn wallet(opt: &HashMap<&str, &String>) -> R<Option<Card>> {
     })?;
     if let Some(b) = opt.get("born") { facts.push(("born".into(), year(b)?)); }
     Ok(Some(Card { sk: unfr(text(Path::new(k.as_str()))?.trim()).ok_or("damaged identity file")?, typed: facts.iter().cloned().collect(), facts,
-        list: opt.get("issuer").map(|p| list(&list_at(p))).transpose()?, allow: opt.get("allow").map(|a| a.to_string()), hits: Some(format!("{k}.ban").into()) }))
+        list: opt.get("issuer").map(|p| list(&list_at(p))).transpose()?, allow: opt.get("allow").map(|a| a.to_string()), hits: Some(format!("{k}.ban").into()), turns: Some(format!("{k}.turns").into()) }))
 }
 /// Changes the list, raises its version and signs it again. A half-written file is never visible.
 fn change(d: &str, f: impl FnOnce(&mut Vec<Fr>) -> R<()>) -> R<()> {
@@ -186,8 +194,8 @@ fn short<'a>(l: &'a Lang, v: impl Iterator<Item = &'a String>) -> String { l.gro
 fn check(f: &str, given: &[&str]) -> R<()> {
     let l = Lang::parse(&text(Path::new(f))?)?;
     let c = Circuit::empty(l.clone());
-    println!("program {}\n{} constraints; secret: {}; asked from the user: {}; public: {}; sent to the site in the clear: {}; marks: {}", l.id(), c.size()?, l.secrets.join(" "),
-        short(&l, l.inputs.iter().map(|x| &x.0)), short(&l, l.publics.iter()) + if l.wide { " (many: their hash enters the proof)" } else { "" }, l.outputs.join(" "), l.marks);
+    println!("program {}\n{} constraints; secret: {}; asked from the user: {}; public: {}; sent to the site in the clear: {}; marks: {}{}", l.id(), c.size()?, l.secrets.join(" "),
+        short(&l, l.inputs.iter().map(|x| &x.0)), short(&l, l.publics.iter()) + if l.wide { " (many: their hash enters the proof)" } else { "" }, l.outputs.join(" "), l.marks, if l.turns > 0 { format!(" (up to {} entries per person)", l.turns) } else { String::new() });
     if given.is_empty() { return Ok(()); }
     let c = Circuit::trial(l.clone(), values(&l, given)?)?;
     if l.members > 0 { println!("(trial: you were assumed to be in the list with these facts)"); }

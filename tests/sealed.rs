@@ -34,7 +34,7 @@ fn days(net: &Network, d: &Path, up: &[usize], days: u64, edit: &dyn Fn(&Path)) 
     (n, to)
 }
 fn dead(net: &Network, up: &[usize]) -> Network { Network { at: net.at.iter().enumerate().map(|(i, a)| if up.contains(&i) { a.clone() } else { format!("127.0.0.1:{}", i + 1) }).collect(), ..net.clone() } }
-fn person(sk: u64, say: u64, j: &Job) -> Card { Card { sk: sk.into(), facts: vec![], list: None, typed: HashMap::from([("choice".into(), say)]), allow: Some(j.id.clone()), hits: None } }
+fn person(sk: u64, say: u64, j: &Job) -> Card { Card { sk: sk.into(), facts: vec![], list: None, typed: HashMap::from([("choice".into(), say)]), allow: Some(j.id.clone()), hits: None, turns: None } }
 /// A jointly made key; shared by all tests.
 fn made() -> &'static Path {
     static K: OnceLock<PathBuf> = OnceLock::new();
